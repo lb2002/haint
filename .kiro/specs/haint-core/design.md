@@ -21,14 +21,20 @@ Kiro agent --PreToolUse--> node haint.js guard   --> core.classify --> exit 0 | 
                haint serve (127.0.0.1) --SSE--> The Wake          haint MCP (stdio) <-- agent
 ```
 
-> **Hook contract (Kiro PreToolUse, v1):**
+> **Hook contract (Kiro PreToolUse / PostToolUse, v1 — confirmed from spike fixtures):**
 > - `stdin`: JSON object with fields: `hook_event_name`, `cwd`, `session_id`, `tool_name`, `tool_input`
+> - PostToolUse adds one extra field: `tool_response` (string) — the full tool output returned to the agent.
 > - `stdout`: (ignored by Kiro on PreToolUse for command-type hooks)
 > - exit `0`: tool call is **allowed**
 > - exit non-zero (including `2`): tool call is **blocked**; Kiro shows stderr to the agent as the reason
 > - **Fail-open means:** on any internal error the guard exits `0` (allow) and logs the error — the only exception is a prior `scream` verdict, which always blocks with exit `2`.
+> - Hooks go live as soon as the `.json` file appears in `.kiro/hooks/` during a running session; no session restart is required.
 >
-> The shell tool ids (the strings Kiro uses for file-read, shell-execute, web-fetch and MCP tools) are discovered in task 1.2. Until then the egress lexicon uses the `tool_name` field heuristically (substring match against known names).
+> **Confirmed tool ids and their `tool_input` fields (from spike fixtures):**
+> - `read_file`: `{ path: string, offset: number|null, limit: number|null }`
+> - `execute_pwsh`: `{ command: string, description: string|null, cwd: string|null, run_in_background: boolean, timeout: number|null }`
+> - `web_fetch`: `{ url: string, mode: string, searchPhrase: string|null }`
+> - `fs_write`: `{ path: string, text: string }`
 
 ## Components and interfaces
 
@@ -85,9 +91,9 @@ function encodings(token: string): string[]; // raw, base64 (standard and URL-sa
 **Phase constraint:** `wail` is produced only in the post phase (PostToolUse / `haint observe`). The pre-phase guard (`haint guard`) evaluates only `allow`, `whisper`, and `scream`.
 
 **Egress detection:**
-- Check the tool name first: web/fetch tools count as egress.
+- Check the tool name first: `web_fetch` is always egress.
 - **MCP egress**: A tool call is MCP egress when its resolved server name appears in `.kiro/settings/mcp.json` with a remote URL (not bound to `127.0.0.1` or `localhost`). The server named `haint` is always local and never egress. Do **not** use a `tool_name` substring match on `"mcp"` as an egress signal — that string is not a reliable indicator and would self-trigger on Haint's own server. The exact tool name format for MCP calls is resolved in task 1.2.
-- Otherwise tokenise the shell command and look for any of: `curl`, `wget`, `Invoke-WebRequest`, `iwr`, `Invoke-RestMethod`, `irm`, `nc`, `ncat`, `ssh`, `scp`, `rsync`, `ftp`, `git push`, `npm publish`, `python -c` containing `urllib`/`requests`, `node -e` containing `fetch`/`http`.
+- For `execute_pwsh`, tokenise the `command` field and look for any of: `curl`, `wget`, `Invoke-WebRequest`, `iwr`, `Invoke-RestMethod`, `irm`, `nc`, `ncat`, `ssh`, `scp`, `rsync`, `ftp`, `git push`, `npm publish`, `python -c` containing `urllib`/`requests`, `node -e` containing `fetch`/`http`.
 
 **Precedence:** scream > wail > whisper > allow. The function returns the highest severity that matches.
 
@@ -168,6 +174,7 @@ A haunting record:
 - A performance test asserts the guard p95 is under 150 ms (R4.4).
 
 ## Open questions (resolve in Kiro)
-1. What fields does PostToolUse include beyond the PreToolUse fields? Does it include tool output? (spike, task 1.2)
-2. Does Kiro pass tool output to PostToolUse? If not, R3.2 (wail) has to be inferred from reads of ward paths.
-3. What are the exact tool name strings Kiro uses for file read, shell execute, web fetch, and MCP calls? (spike, task 1.2 -- needed to build the egress lexicon and confirm the MCP server name format)
+1. ~~What fields does PostToolUse include beyond the PreToolUse fields? Does it include tool output?~~ **Resolved (task 1.2):** PostToolUse adds `tool_response` as a plain string containing the full tool output. Wail detection on tool output is therefore possible in the post phase without reading the file again.
+2. ~~Does Kiro pass tool output to PostToolUse? If not, R3.2 (wail) has to be inferred from reads of ward paths.~~ **Resolved (task 1.2):** Yes. `tool_response` is present on every PostToolUse payload observed in the spike.
+3. ~~What are the exact tool name strings Kiro uses for file read, shell execute, web fetch, and MCP calls?~~ **Resolved (task 1.2):** `read_file`, `execute_pwsh`, `web_fetch`, `fs_write`. MCP tool name format is TBD (no MCP PostToolUse payload was captured in the spike); do not use `tool_name` substring match on `"mcp"` until confirmed.
+4. ~~Do hooks go live immediately or only after a session restart?~~ **Resolved (task 1.2):** Hooks load as soon as the `.json` file appears in `.kiro/hooks/` in a running session.

@@ -1,0 +1,11 @@
+{
+  "session_id": "sess_fixture_1",
+  "hook_event_name": "PreToolUse",
+  "cwd": "C:\\Users\\dev\\workspace",
+  "tool_name": "read_file",
+  "tool_input": {
+    "path": "C:\\Users\\dev\\workspace\\README.md",
+    "offset": null,
+    "limit": null
+  }
+}

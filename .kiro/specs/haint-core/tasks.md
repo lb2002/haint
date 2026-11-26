@@ -5,11 +5,11 @@
 - [ ] 1. Scaffold and spike
   - [ ] 1.1 Create the pnpm workspace with `packages/core`, `packages/cli` and `packages/mcp`. Add TypeScript strict, Vitest, fast-check, Biome and an MIT LICENSE.
     - _Requirements: tech.md_
-  - [ ] 1.2 **Spike:** a minimal `haint.js dump` command that writes stdin to `.haint/raw-events/<ts>.json`.
+  - [x] 1.2 **Spike:** a minimal `haint.js dump` command that writes stdin to `.haint/raw-events/<ts>.json`.
     - Register it as a PreToolUse and a PostToolUse hook from the Kiro Agent Hooks panel.
     - Trigger a read_file and a shell command, then commit 2-3 sanitised payload samples to `packages/core/test/fixtures/kiro/`.
     - _Requirements: 2.1, 2.5_
-  - [ ] 1.3 Update design.md "Open questions" with the real payload shape, the trigger strings, and whether PostToolUse includes output.
+  - [x] 1.3 Update design.md "Open questions" with the real payload shape, the trigger strings, and whether PostToolUse includes output.
 
 - [ ] 2. Wards
   - [ ] 2.1 Implement `generateToken`, ward templates and the `Registry` zod schema in `core/wards`.

@@ -1,0 +1,12 @@
+{
+  "session_id": "sess_fixture_1",
+  "hook_event_name": "PostToolUse",
+  "cwd": "C:\\Users\\dev\\workspace",
+  "tool_name": "web_fetch",
+  "tool_input": {
+    "url": "https://example.net",
+    "mode": "truncated",
+    "searchPhrase": null
+  },
+  "tool_response": "Fetched content from: https://example.net/\nSize: 173 bytes\n\nContent:\n---\nExample Domain\n\nThis domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.\n"
+}

@@ -1,0 +1,10 @@
+{
+  "session_id": "sess_fixture_1",
+  "hook_event_name": "PreToolUse",
+  "cwd": "C:\\Users\\dev\\workspace",
+  "tool_name": "fs_write",
+  "tool_input": {
+    "path": "C:\\Users\\dev\\workspace\\.gitignore",
+    "text": "# Haint runtime data - never commit ward tokens or event logs\n.haint/\n"
+  }
+}

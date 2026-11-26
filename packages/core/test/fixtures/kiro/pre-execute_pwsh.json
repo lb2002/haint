@@ -1,0 +1,13 @@
+{
+  "session_id": "sess_fixture_1",
+  "hook_event_name": "PreToolUse",
+  "cwd": "C:\\Users\\dev\\workspace",
+  "tool_name": "execute_pwsh",
+  "tool_input": {
+    "command": "$payload = '{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"README.md\"}}'\n$result = $payload | node scripts/haint-dump.mjs\nWrite-Output \"Written to: $result\"",
+    "description": "Pipe test JSON through haint-dump.mjs and read back the output file",
+    "cwd": "C:\\Users\\dev\\workspace",
+    "run_in_background": false,
+    "timeout": null
+  }
+}

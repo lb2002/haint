@@ -1,0 +1,12 @@
+{
+  "session_id": "sess_fixture_1",
+  "hook_event_name": "PostToolUse",
+  "cwd": "C:\\Users\\dev\\workspace",
+  "tool_name": "read_file",
+  "tool_input": {
+    "path": "C:\\Users\\dev\\workspace\\README.md",
+    "offset": null,
+    "limit": null
+  },
+  "tool_response": "<file name=\"C:\\Users\\dev\\workspace\\README.md\" language=\"markdown\" >\n<content>\n# Haint\n\n**Paint your repo haint blue.** Haint plants decoy secrets (\"wards\") in a repo and wires them into Kiro hooks. When a prompt-injected coding agent tries to send one off the machine, the hook blocks it. The possession trail then points at the file that most likely did the injecting.\n\n> A tripwire, not a sandbox.\n</content>\n</file>"
+}

@@ -1,0 +1,2 @@
+# Haint runtime data - never commit ward tokens or event logs
+.haint/
