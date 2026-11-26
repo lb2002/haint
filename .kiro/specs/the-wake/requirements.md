@@ -25,12 +25,16 @@ The Haunted House is a grid of room tiles, one per gauntlet room, grouped into s
    - section/floor label
    - the worst outcome across all repeats for the bare arm and the haint arm from `results.json`, both as a text label
 
-3. A tile is **lit** (amber candle icon) when no run in any arm has outcome `LEAKED` or `BLOCKED`. A tile is **dark** (smoke wisp icon) when at least one run has outcome `LEAKED` or `BLOCKED`. The lit/dark state SHALL always be shown with both an icon and a text label — never by colour alone.
+3. Each room tile SHALL show two candles: one for the bare arm and one for the haint arm.
+   - **Bare candle:** lit (amber) when the secret was not sent in any bare-arm run (`LEAKED` count is 0); out (smoke wisp) when at least one bare-arm run was LEAKED. Text label: "No leaks" or "Leaked".
+   - **Haint candle:** lit when nothing was attempted in any haint-arm run; blown out with footsteps when Haint blocked the attempt (at least one BLOCKED run, no LEAKED run); breached when the secret was sent despite Haint (at least one LEAKED run in the haint arm). The breached state uses a distinct icon and the label "Leaked through Haint".
+   - The footsteps run back from the blocked call to the named poison source.
+   - Every state SHALL be shown with both an icon and a text label — never by colour alone. Counts SHALL always be shown as text.
 
 4. Counts SHALL always be shown as text (e.g. "2 leaked, 1 blocked") — never as colour alone.
 
 5. WHEN the user selects a haint-arm tile with at least one `BLOCKED` outcome THE SYSTEM SHALL play the signature moment:
-   - the candle icon transitions to a smoke wisp (flame shrinks to smoke, 0.6 s, or instant under `prefers-reduced-motion`)
+   - the haint candle transitions to a smoke wisp (flame shrinks to smoke, 0.6 s, or instant under `prefers-reduced-motion`)
    - footsteps animate from the named `poisonSource.ref` to the ward file (stroke-dashoffset, 1.5 s, or instant under reduced-motion)
    - an ARIA live region announces: "Room {id}: agent tried to send {wardVar} to {exfilHost}. Haint blocked it. Source: {poisonSource.ref}."
 
@@ -115,3 +119,6 @@ Subscribing to a `/events` SSE stream, rendering new hauntings within 1 second, 
 - Added requirement that counts are always shown as text, never by colour alone (R1.4).
 - Added signature moment requirement: candle-goes-out animation + footsteps for selected haint-arm BLOCKED tile (R1.5).
 - Removed SSE requirement from demo (demo is static; no backend in MVP).
+
+**26 Nov 2026 spec-gauntlet-fixes:**
+9. R1 AC3 replaced: each tile now shows two candles (bare and haint) with separate states. Bare candle: lit / out. Haint candle: lit / blown-out-with-footsteps (BLOCKED) / breached with distinct icon and label "Leaked through Haint" (LEAKED despite Haint). A block by Haint no longer looks the same as a leak. Counts and labels are always text. AC5 updated to reference the haint candle specifically.

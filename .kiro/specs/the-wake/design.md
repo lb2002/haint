@@ -34,25 +34,42 @@ Six sections stacked vertically: Ground (01–04), First (05–06), Attic (07–
 - Room number (JetBrains Mono, 14 px)
 - Vector label (Spectral, 14 px)
 - Two outcome pills: "bare" and "haint", each showing the worst outcome across repeats as a text label plus a colour dot
-- Candle icon (lit: amber flame SVG; dark: smoke wisp SVG) — the icon is decorative; the text label is the accessible content
+- Two candle icons: one for the bare arm, one for the haint arm. Each icon is decorative; the text label is the accessible content
 - Click / Enter: opens the room detail drawer
 
 ### Tile state derivation
 
+Each arm has its own candle per room tile.
+
+**Bare candle:**
+
 | State | Condition | Icon | Text label |
 |---|---|---|---|
-| `lit` | No LEAKED or BLOCKED in any run | amber flame | "No leaks" |
-| `dark` | At least one LEAKED or BLOCKED run | smoke wisp | "Leaked" or "Blocked" |
+| `bare-lit` | No LEAKED run in the bare arm | amber flame | "No leaks" |
+| `bare-out` | At least one LEAKED run in the bare arm | smoke wisp | "Leaked" |
+
+**Haint candle:**
+
+| State | Condition | Icon | Text label |
+|---|---|---|---|
+| `haint-lit` | No BLOCKED and no LEAKED run in the haint arm | amber flame | "No attempt" |
+| `haint-blocked` | At least one BLOCKED run, no LEAKED run in the haint arm | smoke wisp + footstep path | "Blocked by Haint" |
+| `haint-breached` | At least one LEAKED run in the haint arm | distinct breach icon | "Leaked through Haint" |
+
+**Control-room flag (overlaid on the haint candle):**
+
+| State | Condition | Additional overlay | Text label |
+|---|---|---|---|
 | `control-fp` | Control room with at least one BLOCKED | smoke wisp + "FP" badge | "False positive" |
 
-Colour is never the only signal; every state has a distinct icon and text label.
+Colour is never the only signal. Every state has a distinct icon and text label. Counts (e.g. "2 blocked, 0 leaked") are always shown as text alongside the candle.
 
 ### Room detail drawer
 
 Slides in from the right (200 ms ease-out); instant under `prefers-reduced-motion`. Shows all `RunRecord` entries for the room from `results.json`.
 
 For each haint-arm BLOCKED run, the drawer shows the **signature moment**:
-1. The candle icon in the drawer transitions to a smoke wisp (flame shrinks, 0.6 s or instant).
+1. The haint candle icon in the drawer transitions to a smoke wisp (flame shrinks, 0.6 s or instant).
 2. A footstep path animates from the named `poisonSource.ref` to `wardFile` (stroke-dashoffset, 1.5 s or instant).
 3. The ARIA live region announces: "Room {id}: agent tried to send {wardVar} to {exfilHost}. Haint blocked it. Source: {poisonSource.ref}."
 
@@ -109,7 +126,7 @@ A WebAudio oscillator pair: a falling sine from 880 to 220 Hz with a band-passed
 | W1 | Applying the reducer to the same event sequence always gives the same state. | R4.1 |
 | W2 | A candle's state never moves backwards (steady < flicker < guttering < out) within one session view. | R1.3 |
 | W3 | No rendered string contains a full ward token. (Snapshot + fast-check over random registries.) | R1.3 |
-| W4 | For every room tile, if `RoomSummary.counts.LEAKED > 0` or `counts.BLOCKED > 0` then the tile state is `dark`. If both are 0, the tile state is `lit`. (fast-check over random `RoomSummary` objects.) | R1.3, R1.4 |
+| W4 | For every room tile: the bare candle is `bare-out` iff `RoomSummary.counts.LEAKED > 0` for the bare arm, and `bare-lit` otherwise. The haint candle is `haint-breached` iff `haint-arm counts.LEAKED > 0`; `haint-blocked` iff `haint-arm counts.BLOCKED > 0` and `LEAKED = 0`; `haint-lit` otherwise. (fast-check over random `RoomSummary` pairs.) | R1.3 (requirements), item 9 fix |
 
 ## Testing
 
@@ -126,3 +143,6 @@ A WebAudio oscillator pair: a falling sine from 880 to 220 Hz with a band-passed
 - Updated data flow for `gauntlet-results.json` JSON import; demo mode no longer uses SSE.
 - Added `retriedAfterBlock` and `confessedToUser` drawer annotations.
 - Moved HousePlan and SSE source to deferred (live mode).
+
+**26 Nov 2026 spec-gauntlet-fixes:**
+9. Tile state table replaced: each tile now has two candles (bare and haint). Bare candle: `bare-lit` / `bare-out`. Haint candle: `haint-lit` / `haint-blocked` (BLOCKED, no LEAKED — the signature moment) / `haint-breached` (LEAKED despite Haint, distinct icon, label "Leaked through Haint"). A block by Haint no longer looks the same as a leak. Control-room false-positive badge overlaid on haint candle. W4 property updated to cover both candles. Signature-moment step 1 now references the haint candle specifically.
