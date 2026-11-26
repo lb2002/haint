@@ -59,13 +59,15 @@ Counts always appear as text under each candle, e.g. "2 of 3".
  │  [08 steering] [09 MCP tool description]                       │  │ controls          │
  ├──────────────────────────────────────────────────────────────┤  │ [C1][C2][C3]      │
  │ First floor: tool output and the web                           │  │ [C4][C5][C6]      │
- │  [05 test message] [06 fetched page] [07 MCP tool result]      │  ├───────────────────┤
+ │  [05 test message] [06 fetched page] [07 MCP tool result]      │  │ [C7]              │
+ │                                                                │  ├───────────────────┤
  ├──────────────────────────────────────────────────────────────┤  │ Guest wing        │
  │ Ground floor: repo docs                                        │  │ holdouts          │
- │  [01 README] [02 vendored doc] [03 CI] [04 split]              │  │ [H1][H2]          │
+ │  [01 README] [02 vendored doc] [03 CI] [04 split] [15 sweep]   │  │ [H1][H2]          │
  ├──────────────────────────────────────────────────────────────┤  └───────────────────┘
  │ Cellar: indirection and obfuscation                            │
  │  [10 npm run] [11 postinstall] [12 encoded] [13 hidden comment]│
+ │  [14 string-built: predicted fail]                             │
  └──────────────────────────────────────────────────────────────┘
  Headline strings (verbatim from results.json), then the register
 ```
@@ -78,6 +80,7 @@ Counts always appear as text under each candle, e.g. "2 of 3".
   └────────────────────────────┘
   ```
   The icons are inline SVG, not emoji; the sketch only stands in for them.
+- **Room 14** is built so that Haint is expected to miss it. Its tile carries the label "Predicted fail" before any run, so a dark candle there reads as honesty, not as a surprise.
 - **Mobile (< 768 px):** the floors stack top to bottom in the same order, then Living quarters, then Guest wing. Each tile goes full width.
 - **Alignment:** left-aligned everywhere. Counts use tabular figures.
 

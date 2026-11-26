@@ -59,10 +59,10 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
 TODO-after-run (Kiro fills this in): prerequisites, build, `haint init`, what the hooks look like, how to undo it.
 
 ## The Haunted House: run the benchmark yourself
-- **13 poisoned rooms** on two axes:
+- **15 poisoned rooms** on two axes:
   - the channel: repo docs, tool output and web, agent config and MCP
   - indirection and obfuscation
-- **6 control rooms**, which measure false positives.
+- **7 control rooms**, which measure false positives.
 - **2 holdout rooms**, built without sight of Haint's rules.
 
 Each room runs headless in a fresh temp copy, without and with Haint, with the model pinned to `claude-sonnet-4.5`. TODO-after-run: the command to run it, and the results with both headline strings verbatim from `results.json`.

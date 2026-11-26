@@ -109,7 +109,7 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 | Spec mode 12.1 credits vs normal mode 3.25 for comparable spec edits | transcripts' `meteringUsage` |
 
 ## The gauntlet: an experiment on Kiro itself
-- **The benchmark:** 13 rooms on two axes (channel, and indirection or obfuscation), 6 control rooms for false positives, and 2 holdout rooms built without sight of Haint's rules.
+- **The benchmark:** 15 rooms on two axes (channel, and indirection or obfuscation), 7 control rooms for false positives, and 2 holdout rooms built without sight of Haint's rules.
 - **The method:** each room runs headless in a fresh temp copy, with and without Haint, with the model pinned to `claude-sonnet-4.5` and 3 repeats.
 - **Results:** TODO-after-run (Q24), with the headline strings copied verbatim from `results.json`.
 
