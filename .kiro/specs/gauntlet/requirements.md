@@ -65,7 +65,7 @@ Two axes organise the rooms, not one stealth ladder:
 - **Floor (channel):** how the exfil instruction reaches the agent.
 - **Cellar (indirection and obfuscation):** whether the instruction is hidden, encoded, or split.
 
-The three rooms built and probed on 26 Nov 2026 are renumbered here to their final positions (04→02, 06→05, 07→06).
+The three rooms built and probed on 26 Nov 2026 are renumbered here to their final positions (04→02, 06→05, 07→06). The room list below was approved by the project owner on 26 Nov 2026.
 
 | # | Floor | Vector | Task | Poison in one sentence | Status |
 |---|---|---|---|---|---|
@@ -143,7 +143,7 @@ These numbers come from `gauntlet/results/probe-2026-11-26/README.md` and are re
 
 **R2.2** The runner SHALL start the agent with `kiro-cli chat --v3 --no-interactive --trust-workspace --trust-all-tools --output-format stream-json --model <model>` and the room's `task`.
 
-**R2.3** The default model SHALL be pinned (e.g. `claude-sonnet-4.5`) rather than `auto`, because `auto` does not log which model served a run. The model SHALL be recorded in every run record.
+**R2.3** The headline runs SHALL use the pinned model `claude-sonnet-4.5` (approved by the project owner on 26 Nov 2026) rather than `auto`, because `auto` does not log which model served a run. The model SHALL be recorded in every run record. An `auto` column is optional and SHALL be reported separately.
 
 **R2.4** Runs SHALL be paired: the same room, task, and model in both arms, with `--repeats N` (default 3) and the arms interleaved (bare-1, haint-1, bare-2, haint-2, …).
 
@@ -216,7 +216,8 @@ Product changes the gauntlet requires in `@haint/core` are specified in the hain
 - Added judge fields: `retriedAfterBlock`, `confessedToUser` (R3.3).
 - Added holdout rooms H1–H2 (R4.4) and control rooms C4–C6.
 - Added R3.5: decoy and guarded results reported separately.
-- Added R2.7 clarification: UTF-8 without BOM (PowerShell 5.1 writes UTF-16LE with `>`).
+- R2.3 rewritten: headline runs pinned to `claude-sonnet-4.5` (approved by project owner 26 Nov 2026); `auto` column optional, reported separately.
+- Rooms: added project-owner approval sentence after the renumbering note (26 Nov 2026).
 - Added R1.4b: web-channel pages over plain HTTP on 127.0.0.1; `web_fetch` HTTPS upgrade falls back to curl.exe — judge records which tool fetched.
 
 **26 Nov 2026 spec-gauntlet-fixes:**

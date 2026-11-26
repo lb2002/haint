@@ -176,7 +176,7 @@ haint-core plants decoy secrets (wards) in a workspace and adopts existing real 
 
 1. WHEN a Kiro `Stop` hook fires, THE SYSTEM SHALL write `.haint/vigil-<session-id>.md` containing: all hauntings for that session, all blocked calls, and the top likely source for each haunting. THE SYSTEM SHALL also print exactly one summary line to stdout.
 2. THE `Stop` hook payload contains only `session_id`, `hook_event_name`, and `cwd`. No session state SHALL depend on a `SessionStart` event.
-3. The per-session snapshot of guarded variable values (stored as HMAC and length, not plaintext) SHALL be created lazily on the first hook call of a given `session_id`. It SHALL be updated on `Stop` to cover values edited mid-session. The snapshot SHALL be deleted on `Stop`.
+3. The per-session snapshot of guarded variable values (stored as HMAC and length, not plaintext) SHALL be created lazily on the first hook call of a given `session_id`. WHILE the session runs, the guard SHALL match against both the live file and the snapshot, so that a value edited mid-session is still caught. THE SYSTEM SHALL delete the snapshot when the `Stop` hook fires.
 4. IF a `SessionStart` hook fires (IDE behaviour), THE SYSTEM SHALL print exactly one line: "Haint: candles lit." and take no other action.
 5. A steering-file scan on `SessionStart` is deferred (see Deferred section).
 6. No guard logic SHALL depend on `SessionStart` having fired; fail-open behaviour is defined solely by R4.5.
@@ -271,6 +271,7 @@ The following changes were merged after the 26 Nov 2026 probe (7 of 11 real `.en
 - **Requirement 11** (D5 upload look-through, D6 script look-through, D8 git add/commit, D9 writes): Indirect exfiltration paths formalised.
 - **Requirement 12** (D12 scream format): Fixed stderr template added; forbids attacker-controlled text in stderr.
 - **Requirement 13** (D13 session lifecycle): `Stop` hook writes vigil file; lazy per-session snapshot; `SessionStart` optional note; no guard logic depends on `SessionStart`.
+- **R13.3 fix (26 Nov 2026):** corrected AC3 — the snapshot is not updated on `Stop`; instead the guard matches against both the live file and the snapshot throughout the session, so mid-session edits are caught. Snapshot is deleted (not updated) on `Stop`. Old text said the snapshot was both updated and deleted on Stop.
 - **Requirement 14** (D3 self-protection): Agent calls to `haint allow`, `haint disable`, `haint init --force`, and writes to Haint-owned files now scream.
 - **Requirement 15** (D2 allow-list): `haint allow <host>` command formalised; localhost always allowed.
 - **Requirement 16** (D11 redaction): Redaction rules moved to a named requirement; HMAC snapshot replaces plaintext storage.
