@@ -1,0 +1,131 @@
+﻿Let me read the existing spec files first.
+kiro-cli : [tool] List Directory
+In Zeile:1 Zeichen:511
++ ... ween\haint; kiro-cli chat --v3 --no-interactive --trust-workspace --m ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([tool] List Directory:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Good. Now I have a clear picture of all three files. Let me work through the required changes systematically and delegate to the appropriate subagents.
+[tool] Sub-agent: feature-requirements-first-workflow
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+Requirements done. Now refine the design.
+[tool] Sub-agent: feature-design-first-workflow
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] Grep Search
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+Requirements and design are updated. Now update tasks.md.
+[tool] Sub-agent: feature-requirements-first-workflow
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] Append to File
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+Now let me validate all three files for format compliance.All three files have zero errors — only warnings about optional recommended sections. Let me check whether the correctness properties are actually present in design.md under a different heading, and whether the tasks sections are there.
+[tool] Grep Search
+[tool] status: InProgress
+[tool] status: Completed
+The correctness properties section exists in design.md as `## Correctness Properties (for Kiro property-based testing with fast-check)` — the validator flags it because the heading doesn't match the exact string `## Correctness Properties`. The tasks.md warnings are for `## Overview`, `## Tasks`, and `## Notes` sections that are advisory. All are warnings, not errors, and the content is fully present. No fixes needed.
+
+---
+
+Here's a summary of every change made across the three files.
+
+**requirements.md**
+
+All 36 acceptance criteria were rewritten in strict EARS form. Main changes:
+- R1: Removed "convincing"; exact idempotence message (`"Workspace already warded."`), explicit v1 hook schema reference.
+- R2: One combined error criterion split into four separate testable ones — invalid JSON (2.2), over-1-MB (2.3), missing tool name (2.4), debug-mode raw storage (2.5).
+- R3: Grew from 7 to 11 criteria. New additions: MCP-as-egress (3.7), split-exfiltration defence (3.8), Windows 8.3 short-name normalisation (3.9), explicit severity precedence rule (3.11).
+- R4: Exact stderr format specified. Clarified that `whisper` and `wail` also append haunting records. Guard error + prior-scream edge case made explicit in 4.5.
+- R6: Clarified trail ordering (oldest 20 reads before the haunting). `scoreContent` monotonicity made a testable criterion (6.5). Excerpt-only storage stated as a constraint (6.6).
+- R7: Added `haint_status` scope restriction — no paths or tokens in its response (7.4).
+- R8: Token-free and env-content-free separated into two distinct criteria.
+
+**design.md**
+
+- Hook contract: Added a callout block after the architecture diagram documenting the confirmed stdin fields (`hook_event_name`, `cwd`, `session_id`, `tool_name`, `tool_input`), exit-code semantics, and noting shell tool ids are TBD pending spike 1.2.
+- Adapter section: Replaced vague bullets with the confirmed field list, the PostToolUse-output uncertainty note, and the five explicit adapter rules (passthrough, sessionId derivation, phase mapping, 1 MB cap).
+- Egress detection: Added MCP egress bullet — `tool_name` containing `mcp` or matching a registered non-local server name is treated as egress.
+- Correctness properties: Table now has 11 rows. P4b added for split-exfiltration (R3.8). P5 restated for all encodings of a known session token. P6 updated to include 8.3 short-names.
+- Open questions: Q1 and Q3 updated; Q2 preserved.
+
+**tasks.md**
+
+Seven new sub-tasks added across four groups, all existing tasks preserved verbatim:
+- 3.5 — phase mapping and sessionId derivation in the adapter
+- 3.6 — Windows 8.3 short-name resolution in `core/paths.ts`
+- 4.4 — MCP egress detection in `extractTargets`
+- 4.5 — split-exfiltration detection in `classify`
+- 5.5 — guard exit-2-on-prior-scream even when an internal error fires
+- 5.6 — integration-test fixtures for the four new threat-model cases (base64 token, hex token, Windows backslash path, non-local MCP call)
+- 7.4 — verify the haint MCP server itself is allowlisted and does not self-trigger egress
