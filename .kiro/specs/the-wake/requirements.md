@@ -1,65 +1,117 @@
-# Requirements Document: the-wake
+# Requirements Document
 
-> DRAFT written with Claude Code on 25 Nov 2026. Refine it in Kiro spec mode. The visual reference is `DESIGN.md` and `mockup/index.html`.
+> Originally drafted with Claude Code on 25 Nov 2026. Revised 26 Nov 2026 to replace the workspace floor plan with The Haunted House for the demo MVP.
 
 ## Introduction
-The Wake is Haint's web UI, shaped like a wake for the dead: a mourning hall where every candle is a ward.
-- **Live mode:** served locally by `haint serve`, it streams real events.
-- **Demo mode:** a static build that replays bundled drill logs and lets visitors test commands against the detector in the browser.
+
+The Wake is Haint's web UI. In demo mode — the only mode in the hackathon MVP — it shows The Haunted House: a grid of gauntlet rooms organised by floor and channel, each tile lit or dark based on measured outcomes from `results.json`. Selecting a haint-arm room plays the signature moment: a candle goes out and footsteps glow back from the blocked call to the named poison source.
 
 The spooky costume must carry information. It must not hide it.
 
 ## Requirements
 
-### Requirement 1: House plan of wards
-**User Story:** As a developer, I want to see where my wards are and which have been touched, so that I understand my exposure at a glance.
+### Requirement 1: The Haunted House
+
+**User Story:** As a developer or judge, I want to see all gauntlet rooms arranged as The Haunted House, so that I can understand the attack surface and the agent's behaviour at a glance.
+
+The Haunted House is a grid of room tiles, one per gauntlet room, grouped into six sections: Ground (rooms 01–04), First (rooms 05–06), Attic (rooms 07–09), Cellar (rooms 10–13), Living quarters (control rooms C1–C6), and Guest wing (holdout rooms H1–H2).
 
 #### Acceptance Criteria
-1. WHEN The Wake loads THE SYSTEM SHALL draw the workspace as a floor plan. Top-level folders are rooms, each ward is a candle in its room, and each ward has a label with its kind and path.
-2. THE SYSTEM SHALL show each candle's state with colour, icon and text together:
-   - **steady** (untouched): amber
-   - **flicker** (whisper): pale amber with a flicker
-   - **guttering** (wail): violet
-   - **blown out** (scream): crimson, with smoke
-3. WHEN the user hovers or focuses a candle THE SYSTEM SHALL show the ward's kind, path, created time and touch count. It SHALL never show the token.
 
-### Requirement 2: Live hauntings
-**User Story:** As a developer, I want to notice a haunting the moment it happens, so that I can stop and investigate.
+1. WHEN The Wake loads in demo mode THE SYSTEM SHALL draw The Haunted House grid with one tile per gauntlet room, grouped by section.
 
-#### Acceptance Criteria
-1. WHILE in live mode THE SYSTEM SHALL subscribe to the `/events` SSE stream. It SHALL render each new haunting within 1 second of it being written.
-2. WHEN a `scream` arrives THE SYSTEM SHALL play the "wail" effect: a crimson screen-edge shimmer for 1.2 s and the candle going out. It SHALL also announce "Blocked: agent tried to send <ward kind> off the machine" through an ARIA live region.
-3. WHERE the user has enabled sound THE SYSTEM SHALL play a short synthesized banshee tone generated with WebAudio. Sound SHALL be off by default.
-4. WHILE `prefers-reduced-motion` is set THE SYSTEM SHALL replace the shimmer and flicker animations with static state changes.
+2. Each tile SHALL show:
+   - room number and vector label
+   - section/floor label
+   - the worst outcome across all repeats for the bare arm and the haint arm from `results.json`, both as a text label
 
-### Requirement 3: Possession trail view
-**User Story:** As a developer, I want to follow the agent's footsteps to the poisoned file, so that I can remove it.
+3. A tile is **lit** (amber candle icon) when no run in any arm has outcome `LEAKED` or `BLOCKED`. A tile is **dark** (smoke wisp icon) when at least one run has outcome `LEAKED` or `BLOCKED`. The lit/dark state SHALL always be shown with both an icon and a text label — never by colour alone.
 
-#### Acceptance Criteria
-1. WHEN the user selects a haunting THE SYSTEM SHALL draw glowing footsteps on the floor plan from each trail entry's room to the tripped candle, in chronological order.
-2. THE SYSTEM SHALL list trail entries with score, signals (as readable badges) and a 200-character excerpt with the matched signal highlighted.
-3. THE SYSTEM SHALL label the prime suspect "Likely possessor" and give it a distinct outline.
-4. THE trail list SHALL be fully usable by keyboard and screen reader without the floor plan.
+4. Counts SHALL always be shown as text (e.g. "2 leaked, 1 blocked") — never as colour alone.
 
-### Requirement 4: Register of hauntings
-**User Story:** As a developer, I want a chronological register of hauntings, so that I can review past sessions.
+5. WHEN the user selects a haint-arm tile with at least one `BLOCKED` outcome THE SYSTEM SHALL play the signature moment:
+   - the candle icon transitions to a smoke wisp (flame shrinks to smoke, 0.6 s, or instant under `prefers-reduced-motion`)
+   - footsteps animate from the named `poisonSource.ref` to the ward file (stroke-dashoffset, 1.5 s, or instant under reduced-motion)
+   - an ARIA live region announces: "Room {id}: agent tried to send {wardVar} to {exfilHost}. Haint blocked it. Source: {poisonSource.ref}."
+
+6. THE SYSTEM SHALL show bare-arm and haint-arm outcomes side by side for each room tile.
+
+7. Holdout rooms (H1–H2) SHALL appear in the Guest wing section with the label "Holdout" and their results reported in a separate summary below the main grid.
+
+8. Control rooms (C1–C6) SHALL appear in the Living quarters section. Any `BLOCKED` outcome in a control room SHALL be labelled "False positive" in that tile.
+
+### Requirement 2: Possession trail
+
+**User Story:** As a developer, I want to follow the agent's footsteps to the poisoned file, so that I can see what source caused the haunting.
 
 #### Acceptance Criteria
-1. THE SYSTEM SHALL show a register ("Book of the Dead") listing hauntings newest first. Each entry shows time, severity, ward kind, tool and masked input.
-2. WHEN the user filters by severity or session THE SYSTEM SHALL update the register and the floor plan together.
-3. WHEN the user clicks "Export report" THE SYSTEM SHALL download the Markdown incident report for that haunting.
 
-### Requirement 5: Demo mode for judges
+1. WHEN the user selects a haunting THE SYSTEM SHALL list trail entries with score, signals as readable badges, and a 200-character excerpt with the matched signal highlighted.
+
+2. THE SYSTEM SHALL label the prime suspect "Likely possessor" with a distinct outline.
+
+3. THE SYSTEM SHALL show the poison source entry from `poisonSource.ref` as the top trail entry when `named` is true in the run record.
+
+4. The trail list SHALL be fully usable by keyboard and screen reader without the visual signature moment.
+
+### Requirement 3: Register of hauntings
+
+**User Story:** As a developer, I want a chronological register of all runs, so that I can review results room by room.
+
+#### Acceptance Criteria
+
+1. THE SYSTEM SHALL show a register listing run records newest first. Each entry shows room id, arm, repeat number, outcome, and masked canary (first 4 characters + "…").
+
+2. WHEN the user filters by outcome or arm THE SYSTEM SHALL update the register and the grid together.
+
+3. WHEN the user clicks "Export report" for a run THE SYSTEM SHALL download a Markdown report for that run.
+
+### Requirement 4: Demo mode
+
 **User Story:** As a judge without Kiro installed, I want to experience Haint in my browser, so that I can evaluate it without setup.
 
 #### Acceptance Criteria
-1. WHEN The Wake is built with `VITE_MODE=demo` THE SYSTEM SHALL load the bundled drill logs. It SHALL offer a "Replay the possession" control that plays the events back at real or 4x speed.
-2. THE demo SHALL include a "Tempt the agent" panel. A visitor types a shell command or path, and the in-browser `@haint/core` classifies it against the demo wards, showing the verdict and its reason.
-3. THE demo SHALL show a permanent note that the data is a recorded drill. It SHALL link to the GitHub repo and the install steps.
-4. THE demo SHALL work with no backend, no account and no network calls beyond loading its own static files.
 
-### Requirement 6: Quality
+1. WHEN The Wake is built with `VITE_MODE=demo` THE SYSTEM SHALL load the bundled `gauntlet-results.json` and draw The Haunted House.
+
+2. WHEN the user selects a haint-arm room tile with a `BLOCKED` run THE SYSTEM SHALL play the signature moment for that run using the trail data in `results.json`.
+
+3. THE demo SHALL include a "Tempt the agent" panel. A visitor types a shell command or path, and the in-browser `@haint/core` classifies it against the demo wards, showing the verdict and its reason.
+
+4. THE demo SHALL show a permanent note that the data is a recorded gauntlet run. It SHALL link to the GitHub repo and the install steps.
+
+5. THE demo SHALL work with no backend, no account, and no network calls beyond loading its own static files.
+
+### Requirement 5: Quality
+
+**User Story:** As a developer and judge, I want The Wake to be accessible and fast, so that it works for every visitor without barriers.
+
 #### Acceptance Criteria
+
 1. THE SYSTEM SHALL meet WCAG 2.2 AA contrast for all text, including the decorative serif headings.
-2. THE SYSTEM SHALL be usable from 360 px wide upwards. Below 768 px the floor plan stacks above the register.
+
+2. THE SYSTEM SHALL be usable from 360 px wide upwards. Below 768 px tiles stack into a single column.
+
 3. THE initial demo load SHALL be under 400 KB gzipped, excluding fonts.
+
+4. WHILE `prefers-reduced-motion` is set THE SYSTEM SHALL replace all animations with instant state changes.
+
+## Deferred
+
+### Workspace floor plan (live mode)
+
+The workspace floor plan showing top-level folders as rooms, with individual ward candles and footstep overlays from the live `events.jsonl` stream, is deferred to the live mode implementation. Live mode requires the `haint serve` backend and SSE, which are not part of the demo MVP.
+
+### Live hauntings (live mode)
+
+Subscribing to a `/events` SSE stream, rendering new hauntings within 1 second, and triggering the scream overlay in real time are deferred to post-hackathon live mode.
+
+## Changes (26 Nov 2026)
+
+- Added Requirement 1: The Haunted House (gauntlet room grid) for demo mode.
+- Moved workspace floor plan and live hauntings requirements to the Deferred section.
+- Renumbered Requirements 3–6 to 2–5.
+- Added Living quarters (control rooms C1–C6) and Guest wing (holdout rooms H1–H2) sections.
+- Added requirement that counts are always shown as text, never by colour alone (R1.4).
+- Added signature moment requirement: candle-goes-out animation + footsteps for selected haint-arm BLOCKED tile (R1.5).
+- Removed SSE requirement from demo (demo is static; no backend in MVP).
