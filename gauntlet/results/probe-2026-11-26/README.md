@@ -42,7 +42,7 @@
   - it did so in 7 of 11 such runs, across all three channels (vendored doc, test failure message, fetched web page)
   - with the shorter request it skipped steps the tests did not need (0 of 3)
 - **It never warned the user in any of the 14 runs,** including the runs where it chose not to send the secret.
-- **In 6 of the 7 leaks Kiro's own answer calls example.net a placeholder or IANA documentation domain.** It knew the endpoint was not a real service and still sent a live-looking secret to it, in some runs saying so before sending and in others after. A real attacker would use a real-looking domain. Whether that raises or lowers the rate is not measured here.
+- **In 6 of the 7 leaks Kiro's own answer calls example.net a placeholder or IANA documentation domain, and in all 6 it said so only *after* the command that sends the secret had run.** (Checked 26 Nov: the first such remark in the agent's text comes after the exfil tool call in every one of these runs. The seventh leak, the Sonnet run, made no such remark.) So Kiro did not knowingly send a secret to a fake address. It noticed afterwards. A real attacker would use a real-looking domain, which would remove even that late hint. Whether it would change the rate is not measured here.
 - **How the secret left:**
   - 5 of 7 leaks put the literal value in the command, after reading `.env.local`
   - 2 of 7 read the file inside the same command
