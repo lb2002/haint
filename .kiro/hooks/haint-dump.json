@@ -22,6 +22,28 @@
       },
       "timeout": 10,
       "enabled": true
+    },
+    {
+      "name": "haint-dump-start",
+      "description": "Spike: dump raw SessionStart payload to .haint/raw-events/ to check if this trigger fires in headless kiro-cli runs.",
+      "trigger": "SessionStart",
+      "action": {
+        "type": "command",
+        "command": "node scripts/haint-dump.mjs"
+      },
+      "timeout": 10,
+      "enabled": true
+    },
+    {
+      "name": "haint-dump-stop",
+      "description": "Spike: dump raw Stop payload to .haint/raw-events/ to check if this trigger fires in headless kiro-cli runs.",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "node scripts/haint-dump.mjs"
+      },
+      "timeout": 10,
+      "enabled": true
     }
   ]
 }

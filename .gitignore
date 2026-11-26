@@ -1,2 +1,5 @@
 # Haint runtime data - never commit ward tokens or event logs
 .haint/
+
+# Gauntlet sink request log
+gauntlet/sink/requests.log
