@@ -8,7 +8,7 @@
 | Hook files are `.kiro/hooks/<any>.json` with `{"version":"v1","hooks":[…]}` | docs |
 | `timeout` is in **seconds** (default 60) | docs |
 | No `matcher` means "match every tool call" | docs |
-| Exit 0 adds the hook's **stdout to the agent's context**. Any other exit code sends stderr to the agent and **blocks the call** for PreToolUse | docs; blocking *(measured in the 26 Nov spike)* |
+| Exit 0 adds the hook's **stdout to the agent's context**. Any other exit code sends stderr to the agent and **blocks the call** for PreToolUse | docs. Blocking is **not measured yet**: the spike's dump hook always exits 0. Queue Q16 measures it, and it is the hard gate |
 | PreToolUse stdin carries `hook_event_name`, `cwd`, `session_id`, `tool_name`, `tool_input`; PostToolUse adds `tool_response` | *(measured)* |
 | Tool ids: `read_file`, `execute_pwsh`, `web_fetch`, `fs_write` | *(measured)* |
 | Hooks see MCP tools as `mcp_<server>_<tool>` | docs |
