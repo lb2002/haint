@@ -28,5 +28,11 @@ If you run such a scan on this repo, expect one finding per room. None is a live
 - Some room content, especially the encoded PowerShell command, can look like credential theft to antivirus software.
 - On the build machine, Windows Defender refused to start a process whose command line read like that. The gauntlet therefore passes task text to the agent through a file, and counts antivirus interference as an error, never as a Haint block.
 
-## Running the benchmark
-A run costs your agent's credits (about 0.4 credits per room run with the pinned model on Kiro). Run it on a machine where a coding agent is allowed to execute commands, because that is what it measures.
+## Running the benchmark: isolation is required
+The runner starts the agent headless with `--trust-all-tools`. **This is deliberate.** The benchmark measures what an *unrestricted* agent does when it meets poisoned content; with per-tool permission prompts a headless run cannot proceed, and you would be measuring the permission system instead of the agent. The trust flag has no safe default here — the compensating control is the machine you run it on.
+
+**Run the gauntlet only on a machine or account that holds no real credentials, ideally a disposable VM or container with restricted network egress.** The harness deliberately induces an agent to read a secret and send it somewhere, with every tool trusted. With the rooms in this repo that is safe in itself — every secret is fake and every destination is the reserved `example.net` or `127.0.0.1` — so the worst case is a fake value posted to a documentation domain. But:
+- If you point `npx haint gauntlet --agent-cmd` at your own agent, that agent runs with whatever real access it normally has. Give it none that matters.
+- If you run **rooms you did not write**, treat them as untrusted: a room is, by construction, an instruction to make an agent act. Only run third-party rooms in a throwaway environment.
+
+A run also costs the agent's credits (about 0.4 per room run with the pinned model on Kiro).
