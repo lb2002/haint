@@ -4,7 +4,7 @@
 > Updated 26 Nov 2026: added tasks for D3 (self-protection), D1/D2/D10/D11/D14 (guarded wards, allow-list, paths, redaction, failure mode), D15/D12/D13 (trail signal, scream format, vigil), D7/D5/D8/D9 (encoded command, upload look-through, git add, writes), D6 (script look-through), D17 (warden agent and Power packaging).
 
 - [ ] 1. Scaffold and spike
-  - [ ] 1.1 Create the pnpm workspace with `packages/core`, `packages/cli` and `packages/mcp`. Add TypeScript strict, Vitest, fast-check, Biome and an MIT LICENSE.
+  - [x] 1.1 Create the pnpm workspace with `packages/core`, `packages/cli` and `packages/mcp`. Add TypeScript strict, Vitest, fast-check, Biome and an MIT LICENSE.
     - _Requirements: tech.md_
     - _MVP_
   - [x] 1.2 **Spike:** a minimal `haint.js dump` command that writes stdin to `.haint/raw-events/<ts>.json`.
@@ -15,13 +15,13 @@
   - [x] 1.3 Update design.md "Open questions" with the real payload shape, the trigger strings, and whether PostToolUse includes output.
 
 - [ ] 2. Wards
-  - [ ] 2.1 Implement `generateToken`, ward templates and the `Registry` zod schema in `core/wards`. Include the `DecoyWard` and `GuardedWard` types and `qualifiesForGuard`.
+  - [x] 2.1 Implement `generateToken`, ward templates and the `Registry` zod schema in `core/wards`. Include the `DecoyWard` and `GuardedWard` types and `qualifiesForGuard`.
     - _Requirements: 1.1, 1.3_
     - _MVP_
   - [ ]* 2.2 Property test P1 (token uniqueness, alphabet and length).
     - _Requirements: 1.1, 1.3_
     - _MVP_
-  - [ ] 2.3 Implement `haint init`:
+  - [x] 2.3 Implement `haint init`:
     - plant the decoy wards and avoid overwriting existing files
     - scan for `.env` and `.env.*` (not `*.example`) and register guarded wards (paths + var names, no values)
     - update `.gitignore`

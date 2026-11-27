@@ -1,0 +1,16 @@
+{
+  "name": "@haint/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "haint": "./dist/haint.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@haint/core": "workspace:*"
+  }
+}

@@ -3,3 +3,8 @@
 
 # Gauntlet sink request log
 gauntlet/sink/requests.log
+
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo

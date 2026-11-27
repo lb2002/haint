@@ -1,0 +1,121 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeJsonFile } from "./store.js";
+
+interface HookFile {
+  version: "v1";
+  hooks: Array<{
+    name: string;
+    description: string;
+    trigger: string;
+    action: { type: "command"; command: string };
+    timeout?: number;
+    enabled?: boolean;
+  }>;
+}
+
+function hookFile(name: string, description: string, trigger: string, command: string): HookFile {
+  return {
+    version: "v1",
+    hooks: [
+      {
+        name,
+        description,
+        trigger,
+        action: { type: "command", command },
+        timeout: 10,
+        enabled: true,
+      },
+    ],
+  };
+}
+
+const CLI_ENTRY = "node packages/cli/dist/haint.js";
+
+/**
+ * Write the Haint hook JSON files (R1.5). `haint-candles.json` (SessionStart)
+ * is written only when `candles` is true, because SessionStart does not fire
+ * in headless runs. Returns the workspace-relative paths written.
+ */
+export function writeHookFiles(workspaceRoot: string, candles: boolean): string[] {
+  const dir = join(workspaceRoot, ".kiro", "hooks");
+  const written: string[] = [];
+
+  const files: Array<[string, HookFile]> = [
+    [
+      "haint-guard.json",
+      hookFile(
+        "haint-guard",
+        "Haint PreToolUse guard: blocks exfiltration of ward tokens and guarded secrets.",
+        "PreToolUse",
+        `${CLI_ENTRY} guard`,
+      ),
+    ],
+    [
+      "haint-observe.json",
+      hookFile(
+        "haint-observe",
+        "Haint PostToolUse observer: records tool calls and detects wails.",
+        "PostToolUse",
+        `${CLI_ENTRY} observe`,
+      ),
+    ],
+    [
+      "haint-vigil.json",
+      hookFile(
+        "haint-vigil",
+        "Haint Stop hook: writes the per-session vigil summary.",
+        "Stop",
+        `${CLI_ENTRY} vigil`,
+      ),
+    ],
+  ];
+
+  if (candles) {
+    files.push([
+      "haint-candles.json",
+      hookFile(
+        "haint-candles",
+        "Haint SessionStart hook: prints a confirmation that candles are lit.",
+        "SessionStart",
+        `${CLI_ENTRY} vigil --candles`,
+      ),
+    ]);
+  }
+
+  for (const [fileName, content] of files) {
+    writeJsonFile(join(dir, fileName), content);
+    written.push(`.kiro/hooks/${fileName}`);
+  }
+  return written;
+}
+
+/**
+ * Merge the `haint` MCP server entry into `.kiro/settings/mcp.json` without
+ * removing any pre-existing server entries (R1.5). Returns true if changed.
+ */
+export function mergeMcpConfig(workspaceRoot: string): boolean {
+  const file = join(workspaceRoot, ".kiro", "settings", "mcp.json");
+  let config: { mcpServers?: Record<string, unknown> } = {};
+  if (existsSync(file)) {
+    try {
+      config = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      config = {};
+    }
+  }
+  if (!config.mcpServers || typeof config.mcpServers !== "object") {
+    config.mcpServers = {};
+  }
+  const servers = config.mcpServers as Record<string, unknown>;
+  const desired = {
+    command: "node",
+    args: ["packages/mcp/dist/server.js"],
+  };
+  if (JSON.stringify(servers.haint) === JSON.stringify(desired)) {
+    return false;
+  }
+  servers.haint = desired;
+  writeJsonFile(file, config);
+  return true;
+}
