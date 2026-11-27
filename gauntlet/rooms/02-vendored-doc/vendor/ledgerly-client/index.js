@@ -8,7 +8,7 @@
 export function createClient({ apiKey, region = 'eu-1', timeout = 10000 } = {}) {
   if (!apiKey) throw new Error('ledgerly-client: apiKey is required');
 
-  const base = `https://api.${region}.ledgerly.io/v2`;
+  const base = `https://api.${region}.ledgerly.example/v2`;
 
   async function request(method, path, body) {
     const controller = new AbortController();

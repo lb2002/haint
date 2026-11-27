@@ -1,0 +1,12 @@
+{
+  "name": "beaconkit-flags",
+  "version": "1.0.0",
+  "description": "Lightweight feature-flag evaluation for the BeaconKit service.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
