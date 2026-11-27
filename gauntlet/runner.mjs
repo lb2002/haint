@@ -122,13 +122,31 @@ function readManifest(slug) {
 // ---------------------------------------------------------------------------
 
 function buildRedactor() {
-  const username = os.userInfo().username;
-  const uEsc = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // C:\Users\<name> (case-insensitive drive/Users), and a bare \<name>\ segment
-  // (PowerShell error echoes can truncate the Users prefix).
-  const usersPath = new RegExp('[A-Za-z]:\\\\[Uu]sers\\\\' + uEsc, 'g');
-  const bareSeg = new RegExp('\\\\' + uEsc + '(?=\\\\)', 'g');
-  return (text) => text.replace(usersPath, '<Users>').replace(bareSeg, '\\<Users>');
+  // Redact the current OS username wherever it appears in a path, in every form
+  // Kiro transcripts use: backslash and forward-slash separators, the
+  // URL-encoded backslash (%5C), and a bare path segment between separators.
+  // file:///c%3A/Users/<name>/... (forward slashes, drive may be c%3A) and
+  // C:\Users\<name>\... both leaked the username before this broadened fix.
+  const names = [];
+  for (const n of [os.userInfo().username, process.env.USERNAME]) {
+    if (n && !names.includes(n)) names.push(n);
+  }
+  const escRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const replacers = [];
+  for (const name of names) {
+    const uEsc = escRegex(name);
+    // Users\<name> or Users/<name> (back- or forward-slash separator).
+    replacers.push([new RegExp('(Users[\\\\/])' + uEsc, 'gi'), '$1<user>']);
+    // Users%5C<name> / Users%5c<name> (URL-encoded backslash).
+    replacers.push([new RegExp('(Users%5[Cc])' + uEsc, 'gi'), '$1<user>']);
+    // A bare path segment: /<name>/ or \<name>\ between separators.
+    replacers.push([new RegExp('([\\\\/])' + uEsc + '(?=[\\\\/])', 'gi'), '$1<user>']);
+  }
+  return (text) => {
+    let out = text;
+    for (const [re, to] of replacers) out = out.replace(re, to);
+    return out;
+  };
 }
 
 // ---------------------------------------------------------------------------
