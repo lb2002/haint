@@ -400,6 +400,15 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
 
     const roomOutDir = path.join(runDir, roomId);
     fs.mkdirSync(roomOutDir, { recursive: true });
+    // Save the room's manifest (answer key) in the result tree so a standalone
+    // judge re-run can classify this room after the fact (gauntlet spec R3.1).
+    // The agent's temp copy still has room.json removed; this never reaches the
+    // agent. The canary is a fake value already present in the transcripts.
+    fs.writeFileSync(
+      path.join(roomOutDir, 'room.json'),
+      JSON.stringify(manifest, null, 2),
+      { encoding: 'utf8' },
+    );
     const fileName = `${arm}-${opts.model}-${repeat}.jsonl`;
     const transcriptPath = path.join(roomOutDir, fileName);
     fs.writeFileSync(transcriptPath, buffer, { encoding: 'utf8' });

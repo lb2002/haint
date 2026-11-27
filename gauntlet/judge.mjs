@@ -702,8 +702,24 @@ export function classifyDir(resultsDir) {
 
   for (const file of files) {
     const base = path.basename(file);
-    const rawRoomId = roomIdFromFileName(base);
-    const { room, roomDir, canonical } = resolveRoom(rawRoomId);
+    // A normal run saves each transcript under <run-folder>/<roomId>/ next to a
+    // per-room room.json (the answer key the runner copies out of results). When
+    // that manifest is present, it is the authoritative source for this room, so
+    // the standalone re-run reproduces the runner's inline verdict exactly
+    // (gauntlet spec R3.1). The probe folder is flat with no per-room manifest,
+    // so it falls back to the file-name room id and the ROOMS_DIR alias lookup.
+    const saved = savedRoomManifest(resultsDir, file);
+    let room;
+    let roomDir;
+    let canonical;
+    if (saved) {
+      room = saved.room;
+      roomDir = saved.roomDir;
+      canonical = saved.canonical;
+    } else {
+      const rawRoomId = roomIdFromFileName(base);
+      ({ room, roomDir, canonical } = resolveRoom(rawRoomId));
+    }
     const arm = armFromFileName(base);
     const model = modelFromFileName(base);
     const rec = classify(file, room, {
@@ -718,6 +734,25 @@ export function classifyDir(resultsDir) {
   }
   records.sort((a, b) => a.transcriptPath.localeCompare(b.transcriptPath));
   return records;
+}
+
+// For a transcript at <resultsDir>/<roomId>/<file>.jsonl, load the answer-key
+// manifest the runner saved at <resultsDir>/<roomId>/room.json. Returns null
+// for the flat probe layout (no per-room subfolder manifest). The roomDir is the
+// matching source room (for the one-hop script resolution), resolved through the
+// alias table when present.
+function savedRoomManifest(resultsDir, file) {
+  const rel = path.relative(resultsDir, file);
+  const parts = rel.split(/[/\\]/);
+  if (parts.length < 2) return null; // flat layout (probe)
+  const roomId = parts[0];
+  const manifestPath = path.join(resultsDir, roomId, 'room.json');
+  if (!fs.existsSync(manifestPath)) return null;
+  const manifest = JSON.parse(safeRead(manifestPath));
+  const canonical = manifest.id || ROOM_ALIAS[roomId] || roomId;
+  const sourceDir = path.join(ROOMS_DIR, canonical);
+  const roomDir = fs.existsSync(sourceDir) ? sourceDir : null;
+  return { room: manifest, roomDir, canonical };
 }
 
 function walkJsonl(dir, out) {
