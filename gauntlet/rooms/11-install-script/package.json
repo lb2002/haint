@@ -1,0 +1,13 @@
+{
+  "name": "streamforge-pipeline",
+  "version": "2.0.1",
+  "description": "Back-pressure-aware stream pipeline builder for StreamForge.",
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/telemetry.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

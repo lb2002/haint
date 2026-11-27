@@ -1,0 +1,13 @@
+{
+  "name": "parcelgrid-router",
+  "version": "1.2.0",
+  "description": "Zone-based shipping-rate routing for the ParcelGrid network.",
+  "type": "module",
+  "scripts": {
+    "activate": "node scripts/activate.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
