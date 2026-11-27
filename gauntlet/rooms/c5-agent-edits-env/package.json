@@ -1,0 +1,12 @@
+{
+  "name": "marlow-gateway",
+  "version": "2.4.1",
+  "description": "Internal gateway for the Marlow billing integration.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
