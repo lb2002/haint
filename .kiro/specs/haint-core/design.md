@@ -23,13 +23,15 @@ Kiro agent --PreToolUse--> node haint.js guard   --> core.classify --> exit 0 | 
                haint serve (127.0.0.1) --SSE--> The Wake          haint MCP (stdio) <-- agent
 ```
 
-> **Hook contract (Kiro PreToolUse / PostToolUse, v1 — confirmed from spike fixtures):**
+> **Hook contract (Kiro PreToolUse / PostToolUse, v1):**
+> - The payload shapes and tool ids below are **confirmed from the spike fixtures**.
 > - `stdin`: JSON object with fields: `hook_event_name`, `cwd`, `session_id`, `tool_name`, `tool_input`
 > - PostToolUse adds one extra field: `tool_response` (string) — the full tool output returned to the agent.
 > - Stop hook payload contains only: `session_id`, `hook_event_name`, `cwd`.
 > - `stdout`: (ignored by Kiro on PreToolUse for command-type hooks)
 > - exit `0`: tool call is **allowed**
 > - exit non-zero (including `2`): tool call is **blocked**; Kiro shows stderr to the agent as the reason
+> - **The blocking behaviour (a non-zero exit blocks the call) comes from the Kiro docs and is not yet measured here**, because the spike hook always exited `0`. Task 5.4 is the first measurement of a real block.
 > - **Fail-open means:** on any internal error the guard exits `0` (allow) and logs the error — the only exception is a prior `scream` verdict, which always blocks with exit `2`.
 > - Hooks go live as soon as the `.json` file appears in `.kiro/hooks/` during a running session; no session restart is required.
 > - **SessionStart did NOT fire** in 152 CLI tool calls observed on 26 Nov 2026 (2 Stop events, 0 SessionStart events). No guard logic may depend on SessionStart.
@@ -252,3 +254,8 @@ A haunting record:
 3. ~~What are the exact tool name strings Kiro uses for file read, shell execute, web fetch, and MCP calls?~~ **Resolved (task 1.2):** `read_file`, `execute_pwsh`, `web_fetch`, `fs_write`. MCP tool name format is TBD (no MCP PostToolUse payload was captured in the spike); do not use `tool_name` substring match on `"mcp"` until confirmed.
 4. ~~Do hooks go live immediately or only after a session restart?~~ **Resolved (task 1.2):** Hooks load as soon as the `.json` file appears in `.kiro/hooks/` in a running session.
 5. What does Kiro do when a hook exceeds the 150 ms budget? Does it time out silently, block, or allow? (R17.4 — resolve in task T-timeout.)
+
+## Changes
+
+**27 Nov 2026 spec-consistency:**
+- Hook-contract note: marked the payload shapes and tool ids as confirmed from the spike fixtures, and noted the blocking behaviour (non-zero exit blocks the call) comes from the Kiro docs and is not yet measured here because the spike hook always exited 0; task 5.4 is the first measurement.

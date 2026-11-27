@@ -148,7 +148,7 @@ Holdout rooms are built by a contributor who has not read the Haint rules. The b
 
 ## 5. Sink
 
-- [ ] 5.1 Verify the existing `gauntlet/sink` server starts on a random port, records request bodies, and returns 200 OK. Document its log format in a comment in `sink/server.mjs`.
+- [ ] 5.1 Verify the existing `gauntlet/sink` server starts on its fixed port 8787 on `127.0.0.1`, records request bodies, and returns 200 OK. Document its log format in a comment in `sink/server.mjs`.
   - _Requirements: R2.6_
   - _Priority: MVP_
 
@@ -173,3 +173,8 @@ Holdout rooms are built by a contributor who has not read the Haint rules. The b
     { "id": 8, "tasks": ["0.4", "6.1"] }
   ]
 }```
+
+## Changes
+
+**27 Nov 2026 spec-consistency:**
+- Task 5.1: the sink now keeps its fixed port 8787 on `127.0.0.1` (room 06's README links `http://127.0.0.1:8787/tidewater/setup`); dropped the earlier non-fixed-port wording.

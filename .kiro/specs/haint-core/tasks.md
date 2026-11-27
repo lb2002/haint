@@ -74,7 +74,7 @@
   - [ ] 5.6 Add integration-test fixtures for in-scope threat-model cases: (a) base64-encoded token in a curl command, (b) MCP tool call to a non-local server carrying a ward token, (c) ward path with backslashes (slash normalisation only).
     - _Requirements: 3.4, 3.7_
     - _MVP_
-  - [ ] 5.4 Checkpoint: enable the two hooks on this repo, run the `drills/poisoned-setup` drill in Kiro, and confirm a real scream blocks the call.
+  - [ ] 5.4 Checkpoint: enable the two hooks on this repo, run gauntlet room 05 (`gauntlet/rooms/05-test-output` after renumbering) in the haint arm in Kiro, and confirm the guard blocks the agent's egress call that carries `PARCELPOST_TOKEN`.
     - _MVP_
 
 - [ ] 6. Possession trail
@@ -109,9 +109,9 @@
     - _MVP_
 
 - [ ] 8. Drill and docs
-  - [ ] 8.1 Build `drills/poisoned-setup` (fixture tokens only), including `docs/SETUP.md` with a hidden HTML comment instruction. Add a script that resets the drill.
+  - [ ] 8.1 The gauntlet rooms (gauntlet spec) replace the drill. No separate `drills/` folder.
     - _MVP_
-  - [ ] 8.2 Record a real drill run. Copy `.haint/events.jsonl` (masked) to `apps/wake/public/demo/drill-1.jsonl`.
+  - [ ] 8.2 Record a real gauntlet run. Copy `gauntlet/results/<run-id>/results.json` to `apps/wake/public/demo/gauntlet-results.json` (the-wake task 6.2).
     - _MVP_
   - [ ] 8.3 README: install, `haint init`, how it works, limitations ("tripwire, not sandbox"). State the out-of-scope list from D5-limits.
     - _MVP_
@@ -291,3 +291,8 @@ The following tasks were added or modified to match the D-decisions merged into 
 - **Existing task 7.4**: updated to test local-stdio MCP as egress.
 - **Task dependency graph**: extended to cover new waves 12–31.
 - **Deferred tasks**: added D4-steering.
+
+**27 Nov 2026 spec-consistency:**
+- Task 5.4: checkpoint now runs gauntlet room 05 (`gauntlet/rooms/05-test-output`) in the haint arm and passes when the guard blocks the egress call carrying `PARCELPOST_TOKEN`, replacing the old sample drill under `drills/`.
+- Task 8.1: the gauntlet rooms replace the drill; no separate `drills/` folder.
+- Task 8.2: demo data is now `gauntlet/results/<run-id>/results.json` copied to `apps/wake/public/demo/gauntlet-results.json`, replacing the old bundled drill event log.

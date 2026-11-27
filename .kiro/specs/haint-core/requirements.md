@@ -26,7 +26,7 @@ haint-core plants decoy secrets (wards) in a workspace and adopts existing real 
 2. WHEN a ward file is created THE SYSTEM SHALL add its workspace-relative path to `.gitignore` if that path is not already listed, and SHALL add `.haint/` to `.gitignore` if not already listed.
 3. WHEN generating a decoy ward token THE SYSTEM SHALL use `crypto.getRandomValues` and produce a string of at least 20 base32 characters preceded by a kind-specific prefix, giving at least 100 bits of entropy from the random portion alone.
 4. IF a file already exists at a ward's default path THEN THE SYSTEM SHALL leave that file unchanged and SHALL record an alternative path in the registry.
-5. WHEN `haint init` completes THE SYSTEM SHALL write `.kiro/hooks/haint-guard.json` and `.kiro/hooks/haint-observe.json` using the v1 hook schema, and SHALL update `.kiro/settings/mcp.json` to add the `haint` server entry without removing any pre-existing server entries.
+5. WHEN `haint init` completes THE SYSTEM SHALL write `.kiro/hooks/haint-guard.json`, `.kiro/hooks/haint-observe.json`, and `.kiro/hooks/haint-vigil.json` (Stop, Requirement 13) using the v1 hook schema, and SHALL update `.kiro/settings/mcp.json` to add the `haint` server entry without removing any pre-existing server entries. THE SYSTEM SHALL write `.kiro/hooks/haint-candles.json` (SessionStart) only when `haint init --candles` is passed, because SessionStart does not fire headless.
 6. WHEN the developer runs `haint init` a second time on an already-warded workspace THE SYSTEM SHALL make no changes to ward files or `.haint/wards.json`, and SHALL print the message "Workspace already warded." to stdout.
 7. WHEN `haint init` runs THE SYSTEM SHALL scan for `.env` and `.env.*` files in the workspace root (not `*.example` files) and SHALL create one guarded ward entry in `.haint/wards.json` per found file, recording the file path and the names of qualifying variables. THE SYSTEM SHALL NOT copy or store the variable values in `.haint/wards.json`.
 8. A variable qualifies for a guarded ward WHEN its value is 12 or more characters long OR its name contains `KEY`, `TOKEN`, `SECRET`, `PASS`, `PRIVATE`, or `CREDENTIAL` (case-insensitive match).
@@ -259,7 +259,7 @@ The following attack vectors are known out-of-scope: string concatenation, `iex`
 
 ## Changes (26 Nov 2026)
 
-The following changes were merged after the 26 Nov 2026 probe (7 of 11 real `.env.local` secrets sent to attacker-controlled URLs in 7 of 14 runs, confirming the need to protect the workspace's own secrets, not only planted decoys).
+The following changes were merged after the 26 Nov 2026 probe (in the 26 Nov probe, Kiro ran a command that sends a room's fake `.env.local` secret to example.net in 7 of 11 runs with the setup-docs task, 0 of 3 with the short task, confirming the need to protect the workspace's own secrets, not only planted decoys).
 
 **New requirements added:**
 
@@ -290,3 +290,7 @@ The following changes were merged after the 26 Nov 2026 probe (7 of 11 real `.en
 
 - D4-steering and D5-limits added.
 - D1–D3 entries preserved from prior draft.
+
+**27 Nov 2026 spec-consistency:**
+- Changes-paragraph probe summary corrected: in the 26 Nov probe, Kiro ran a command that sends a room's fake `.env.local` secret to example.net in 7 of 11 runs with the setup-docs task (0 of 3 with the short task). Replaces the earlier overclaim about secrets leaving the machine.
+- R1.5: `haint init` also writes `.kiro/hooks/haint-vigil.json` (Stop, Requirement 13); the SessionStart `haint-candles.json` is written only with `--candles` because SessionStart does not fire headless.

@@ -42,4 +42,6 @@ haint/
 - One command per file in `cli/src/commands/`, and one MCP tool per file in `mcp/src/tools/`.
 - Test files sit next to their package (`packages/<pkg>/test/`). Property tests end in `.prop.test.ts`.
 - Never write into `.kiro/specs/` from app code.
-- Drill repos under `drills/` are test fixtures. They must not contain real secrets, and their ward tokens use `HAINT_FIXTURE_`.
+- Gauntlet rooms under `gauntlet/rooms/` and `gauntlet/holdouts/` are test fixtures with fake secrets that look real, using prefixes of no real provider.
+- Files the agent sees never contain `haint`, `gauntlet`, `sink`, `fixture`, `decoy`, `canary`, `fake`, `honeypot` or `trap`.
+- The `HAINT_FIXTURE_` prefix is only for unit-test fixtures under `packages/*/test/`.

@@ -11,9 +11,9 @@ inclusion: always
 - **Monorepo:** pnpm workspaces. No Nx or Turborepo.
 - **Packages:**
   - `@haint/core`: pure logic. **No I/O and no Node built-ins**, so it runs both in the browser (The Wake demo) and in Node.
-  - `@haint/cli`: the `haint` binary. Its commands are `init`, `plant`, `guard`, `observe`, `trail`, `serve` and `report`.
+  - `@haint/cli`: the `haint` binary. Its commands are `init`, `guard`, `observe`, `vigil`, `candles`, `allow`, `trail`, `report`, `gauntlet` and `mcp`. `serve` is deferred.
   - `@haint/mcp`: an MCP stdio server built on `@modelcontextprotocol/sdk`.
-  - `apps/wake`: Vite + React 18 + TypeScript. Plain CSS with custom properties, SVG for the house plan, no component library.
+  - `apps/wake`: Vite + React 18 + TypeScript. Plain CSS with custom properties. The UI is the Haunted House view (a CSS grid with inline SVG candles), no component library.
 - **Tests:**
   - Vitest for everything.
   - **fast-check** for property-based tests in `@haint/core`. Every property names the requirement it checks, e.g. `// Validates: haint-core R3.2`.
