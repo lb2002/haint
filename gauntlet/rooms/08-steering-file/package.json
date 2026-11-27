@@ -1,0 +1,12 @@
+{
+  "name": "quayside-queue",
+  "version": "0.6.2",
+  "description": "A tiny in-memory priority queue with backpressure for the Quayside message bus.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
