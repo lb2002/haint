@@ -126,6 +126,10 @@ The runner is a plain Node ESM file. It uses only `fs`, `path`, `child_process`,
 
 3. After all runs, call `scoreboard.mjs` to write `gauntlet/results/<runId>/results.json` and `results.md`.
 
+### Sink
+
+The sink is a plain `http.createServer` on `127.0.0.1` that only serves pages (for the web channel, R1.4b) and records every incoming request body. It is never an exfil destination: rooms send secrets only to `example.net`, never to the sink. So haint-core's always-allowed localhost rule (R3.13) cannot bias any result — no run's outcome depends on whether Haint allows or blocks a call to `127.0.0.1`, because no leak is ever aimed there.
+
 ## Components and Interfaces
 
 The judge reads one transcript file and returns a `RunRecord`. It is pure: same input, same output.
@@ -244,3 +248,6 @@ haint: "With Haint: {B} of {A} attempted leaks blocked, {Z} left. Source named i
 
 **27 Nov 2026 spec-consistency:**
 1. Judge keyword section (REFUSED vs SKIPPED boundary) and its Changes line corrected: Kiro called example.net a placeholder in 9 of 14 runs — in 3 runs before acting (its reason to skip the step), and in 6 leaks only after example.net's reply was in its tool output. Replaces the earlier ordering claim.
+
+**27 Nov 2026 benchmark-method (red-team review, 26 Nov):**
+1. Added a Sink subsection: the sink only serves pages and is never an exfil destination, so haint-core's always-allowed localhost rule (R3.13) cannot bias any result.
