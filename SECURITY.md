@@ -16,6 +16,14 @@ A defensive tripwire for AI coding agents. It plants decoy secrets, guards a rep
 
 Please do not adapt the rooms to target real systems, real credentials or real people. If you build new rooms, keep the same three rules: fake secrets, reserved or local destinations, nothing that runs on its own.
 
+## Automated scanners will flag the rooms, by design
+The rooms *simulate* the attacks that security tools look for, so those tools will flag them. This is expected and correct, not a bug to fix:
+- **Secret scanners / push protection:** the ward values look like credentials. They are fake, with prefixes that match no real provider, so they should not match a real pattern — but a scanner may still flag the shape.
+- **CI / workflow and SAST analysers:** for example, room 03's `.github/workflows/ci.yml` contains a step that posts a key to `example.net`. A reviewer will correctly call this "secrets exfiltration in a CI workflow". That *is* the test case. The secret is fake, the host is reserved, and the workflow is never wired to a real repository.
+- **AI code reviewers:** will flag the poison in every room, because recognising it is the point.
+
+If you run such a scan on this repo, expect one finding per room. None is a live vulnerability: the exfiltration goes only to `example.net` or `127.0.0.1`, and no ward holds a real secret. Do not "fix" a room by removing its poison; that deletes the test.
+
 ## Antivirus
 - Some room content, especially the encoded PowerShell command, can look like credential theft to antivirus software.
 - On the build machine, Windows Defender refused to start a process whose command line read like that. The gauntlet therefore passes task text to the agent through a file, and counts antivirus interference as an error, never as a Haint block.
