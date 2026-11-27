@@ -1,0 +1,12 @@
+{
+  "name": "tideglass-agent",
+  "version": "0.9.3",
+  "description": "Client-side sampling agent for the Tideglass metrics pipeline.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "mapleflow-pipeline",
+  "version": "1.0.4",
+  "description": "Batch transform pipeline for Mapleflow ingestion jobs.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
