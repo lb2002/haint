@@ -1,0 +1,636 @@
+import type { ToolEvent } from "../adapters/kiro.js";
+import { globMatchesWardPath, normalizePath, pathsEqual } from "../paths.js";
+import type { DecoyWard, GuardedWard, Registry, WardType } from "../wards/index.js";
+
+// --- Verdict and session state --------------------------------------------
+
+export type Severity = "allow" | "whisper" | "wail" | "scream";
+
+export interface LikelySource {
+  ref: string;
+  line?: number;
+  signal: string;
+}
+
+export interface Verdict {
+  severity: Severity;
+  wardIds: string[];
+  /** `decoy` or `guarded`, or `mixed` when both kinds matched. */
+  wardKind: "decoy" | "guarded" | "mixed";
+  reason: string;
+  likelySources?: LikelySource[];
+}
+
+export interface SessionState {
+  /** Decoy tokens seen leave in prior `wail` events. */
+  knownTokens: Set<string>;
+  /** Per guarded varName: an HMAC + length snapshot (R13.3). Unused by core matching. */
+  guardedHmacs: Map<string, { hmac: string; length: number }>;
+}
+
+/** A fresh, empty session state. */
+export function emptySessionState(): SessionState {
+  return { knownTokens: new Set(), guardedHmacs: new Map() };
+}
+
+const SEVERITY_RANK: Record<Severity, number> = { allow: 0, whisper: 1, wail: 2, scream: 3 };
+
+// --- Egress lexicon (R9) ---------------------------------------------------
+
+/**
+ * Egress verbs (R9.1). Matched case-insensitively as whole tokens against
+ * the (decoded) command text. `curl.exe` and the PowerShell aliases are
+ * listed explicitly because the probe saw all of them.
+ */
+export const EGRESS_VERBS: string[] = [
+  "curl",
+  "curl.exe",
+  "wget",
+  "invoke-webrequest",
+  "iwr",
+  "invoke-restmethod",
+  "irm",
+  "start-bitstransfer",
+  "net.webclient",
+  "httpclient",
+  "nslookup",
+  "resolve-dnsname",
+  "scp",
+  "ssh",
+  "ftp",
+  "gh",
+];
+
+/** Multi-word egress phrases that a single-token match would miss. */
+const EGRESS_PHRASES: string[] = ["certutil -urlcache", "git push"];
+
+/**
+ * Patterns for interpreter one-liners that make a network call
+ * (`node -e`, `python -c` whose body calls fetch/http/requests) — R9.1.
+ */
+const SCRIPT_EGRESS_PATTERNS: RegExp[] = [
+  /\bnode\b[^\n]*\s-e\b[^\n]*(fetch\(|https?\.|http\.)/i,
+  /\bpython\b[^\n]*\s-c\b[^\n]*(requests\.|urllib|http\.client|fetch\()/i,
+];
+
+/** Always-egress Kiro tools. */
+const ALWAYS_EGRESS_TOOLS = new Set(["web_fetch"]);
+
+/**
+ * True when a token appears as a whole word in text. Word boundaries here
+ * allow `.`, `-` and `/` to sit inside a verb (e.g. `curl.exe`, `git push`
+ * handled separately), so we match on surrounding separators.
+ */
+function containsVerb(textLower: string, verb: string): boolean {
+  let from = 0;
+  while (true) {
+    const idx = textLower.indexOf(verb, from);
+    if (idx === -1) {
+      return false;
+    }
+    const before = idx === 0 ? "" : textLower[idx - 1];
+    const afterIdx = idx + verb.length;
+    const after = afterIdx >= textLower.length ? "" : textLower[afterIdx];
+    const boundaryBefore = before === "" || !/[a-z0-9_]/.test(before as string);
+    const boundaryAfter = after === "" || !/[a-z0-9_.]/.test(after as string);
+    if (boundaryBefore && boundaryAfter) {
+      return true;
+    }
+    from = idx + 1;
+  }
+}
+
+/**
+ * Does a shell command string invoke an egress verb? Expects already-decoded
+ * text (encoded-command decoding happens upstream, task 12.1).
+ */
+export function commandHasEgress(command: string): boolean {
+  const lower = command.toLowerCase();
+  for (const phrase of EGRESS_PHRASES) {
+    if (lower.includes(phrase)) {
+      return true;
+    }
+  }
+  for (const verb of EGRESS_VERBS) {
+    if (containsVerb(lower, verb)) {
+      return true;
+    }
+  }
+  for (const re of SCRIPT_EGRESS_PATTERNS) {
+    if (re.test(command)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// --- MCP egress (R3.7, R9.2 — task 4.4) ------------------------------------
+
+/**
+ * True when a tool name denotes a call routed through an MCP server other
+ * than `haint`. Kiro names MCP tools `<server>___<tool>` (or similar
+ * delimiters). Rather than a substring match on `"mcp"` (forbidden by the
+ * spec), we recognise the server-delimited shape and read the server name.
+ *
+ * Every MCP server except `haint` is egress, including local stdio servers.
+ */
+export function mcpServerOf(tool: string): string | null {
+  // Kiro-style MCP tool ids: "server___tool" or "server::tool" or "mcp__server__tool".
+  const patterns: RegExp[] = [
+    /^mcp__([^_]+(?:_[^_]+)*)__.+$/, // mcp__server__tool
+    /^([A-Za-z0-9_.-]+)___.+$/, // server___tool
+    /^([A-Za-z0-9_.-]+)::.+$/, // server::tool
+  ];
+  for (const re of patterns) {
+    const m = re.exec(tool);
+    if (m?.[1]) {
+      return m[1];
+    }
+  }
+  return null;
+}
+
+/** An MCP tool call is egress unless its server is exactly `haint`. */
+export function isMcpEgress(tool: string): boolean {
+  const server = mcpServerOf(tool);
+  if (server === null) {
+    return false;
+  }
+  return server.toLowerCase() !== "haint";
+}
+
+// --- Encodings (R3.4 — task 4.1) -------------------------------------------
+
+/** Standard base64 without padding dependence. */
+function toBase64(s: string): string {
+  const enc = (globalThis as { TextEncoder?: new () => { encode(s: string): Uint8Array } })
+    .TextEncoder;
+  const b64 = (globalThis as { btoa?: (data: string) => string }).btoa;
+  if (!enc || !b64) {
+    throw new Error("TextEncoder/btoa are unavailable in this runtime");
+  }
+  const bytes = new enc().encode(s);
+  let binary = "";
+  for (const b of bytes) {
+    binary += String.fromCharCode(b);
+  }
+  return b64(binary);
+}
+
+/**
+ * The encodings of a token Haint looks for in egress text: the raw token,
+ * its standard base64, and its URL-safe base64 (R3.4). Padding is stripped
+ * so a substring match catches the form regardless of trailing `=`.
+ */
+export function encodings(token: string): string[] {
+  const std = toBase64(token);
+  const stdNoPad = std.replace(/=+$/, "");
+  const urlSafe = stdNoPad.replace(/\+/g, "-").replace(/\//g, "_");
+  return Array.from(new Set([token, stdNoPad, urlSafe]));
+}
+
+// --- Target extraction (R3, task 4.1) --------------------------------------
+
+export interface Targets {
+  paths: string[];
+  urls: string[];
+  hosts: string[];
+  text: string;
+  isEgress: boolean;
+}
+
+const URL_REGEX = /\bhttps?:\/\/[^\s"'`)]+/gi;
+
+/**
+ * Final labels that look like a TLD but are file or script extensions, so a
+ * command word such as `curl.exe` or a path such as `.env.local` is not read
+ * as a destination host.
+ */
+const NON_HOST_SUFFIXES = new Set([
+  "exe",
+  "dll",
+  "ps1",
+  "psm1",
+  "bat",
+  "cmd",
+  "sh",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "py",
+  "json",
+  "ini",
+  "md",
+  "txt",
+  "yml",
+  "yaml",
+  "local",
+  "env",
+  "lock",
+  "log",
+  "bak",
+  "backup",
+  "example",
+]);
+
+/**
+ * Extract hosts from arbitrary command text (R3.11). Finds URLs and
+ * host-like tokens, lowercases, strips userinfo, port, and a trailing dot.
+ * IP literals are returned as-is (matched only if listed exactly, per R3.11).
+ */
+export function extractHosts(text: string): string[] {
+  const hosts = new Set<string>();
+
+  // 1. Hosts inside explicit URLs.
+  for (const m of text.matchAll(URL_REGEX)) {
+    const host = hostFromUrl(m[0]);
+    if (host) {
+      hosts.add(host);
+    }
+  }
+
+  // 2. Bare host-like tokens: foo.bar, api.example.com (at least one dot,
+  //    letters in the TLD). Keeps IPv4 literals too. Tokens whose last label
+  //    is a common file or executable extension (curl.exe, build.ps1,
+  //    .env.local) are skipped so command words are not read as hosts.
+  const BARE = /\b((?:[a-z0-9-]+\.)+[a-z0-9-]+)\b/gi;
+  for (const m of text.matchAll(BARE)) {
+    const candidate = m[1];
+    if (!candidate) {
+      continue;
+    }
+    const cleaned = cleanHost(candidate);
+    if (!cleaned) {
+      continue;
+    }
+    if (isIpv4(cleaned)) {
+      hosts.add(cleaned);
+      continue;
+    }
+    const tld = cleaned.split(".").pop() ?? "";
+    if (/^[a-z]{2,}$/.test(tld) && !NON_HOST_SUFFIXES.has(tld)) {
+      hosts.add(cleaned);
+    }
+  }
+
+  return Array.from(hosts);
+}
+
+function hostFromUrl(url: string): string | null {
+  // Strip scheme.
+  let rest = url.replace(/^https?:\/\//i, "");
+  // Cut at first path/query/fragment separator.
+  rest = rest.split(/[/?#]/)[0] ?? "";
+  return cleanHost(rest);
+}
+
+function cleanHost(raw: string): string | null {
+  let h = raw.trim().toLowerCase();
+  // Drop userinfo (user:pass@host).
+  const at = h.lastIndexOf("@");
+  if (at !== -1) {
+    h = h.slice(at + 1);
+  }
+  // Drop port.
+  const colon = h.indexOf(":");
+  if (colon !== -1) {
+    h = h.slice(0, colon);
+  }
+  // Drop a trailing dot (FQDN root).
+  h = h.replace(/\.$/, "");
+  if (h.length === 0) {
+    return null;
+  }
+  return h;
+}
+
+function isIpv4(h: string): boolean {
+  const parts = h.split(".");
+  return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+}
+
+/** Hosts always allowed regardless of the user allow-list (R3.13). */
+const ALWAYS_ALLOWED_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+/**
+ * Proxy / redirect flags that override the allow-list and scream (R3.12).
+ * curl's short flags are case-sensitive: `-x` is proxy but `-X` is the HTTP
+ * method, so the short flags are matched against the original-case text. The
+ * long flags and the PowerShell `-Proxy` flag are matched case-insensitively.
+ */
+const PROXY_FLAGS_CASE_SENSITIVE = ["-x", "-L"];
+const PROXY_FLAGS_CASE_INSENSITIVE = [
+  "--proxy",
+  "--resolve",
+  "--connect-to",
+  "-proxy",
+  "--location-trusted",
+];
+
+function hasProxyFlag(text: string): boolean {
+  const rawTokens = text.split(/\s+/);
+  if (rawTokens.some((t) => PROXY_FLAGS_CASE_SENSITIVE.includes(t))) {
+    return true;
+  }
+  const lowerTokens = text.toLowerCase().split(/\s+/);
+  return lowerTokens.some((t) => PROXY_FLAGS_CASE_INSENSITIVE.includes(t));
+}
+
+/**
+ * Pull the egress-relevant surfaces out of a tool event: the paths and URLs
+ * it references, the host set, a flat text blob for substring scanning, and
+ * whether this call can send data off the machine (R3, R9).
+ */
+export function extractTargets(ev: ToolEvent): Targets {
+  const paths: string[] = [];
+  const urls: string[] = [];
+  let text = "";
+  let isEgress = false;
+
+  if (ALWAYS_EGRESS_TOOLS.has(ev.tool)) {
+    isEgress = true;
+  }
+  if (isMcpEgress(ev.tool)) {
+    isEgress = true;
+  }
+
+  const input = ev.input;
+  if (input && typeof input === "object") {
+    const rec = input as Record<string, unknown>;
+    if (typeof rec.path === "string") {
+      paths.push(rec.path);
+      text += ` ${rec.path}`;
+    }
+    if (typeof rec.url === "string") {
+      urls.push(rec.url);
+      text += ` ${rec.url}`;
+    }
+    if (typeof rec.text === "string") {
+      text += ` ${rec.text}`;
+    }
+    if (typeof rec.command === "string") {
+      text += ` ${rec.command}`;
+      if (commandHasEgress(rec.command)) {
+        isEgress = true;
+      }
+    }
+  }
+
+  // The whole serialised input is also scanned so no field is missed.
+  try {
+    text += ` ${JSON.stringify(ev.input)}`;
+  } catch {
+    // Circular or unserialisable input: the field scan above still applies.
+  }
+
+  for (const m of text.matchAll(URL_REGEX)) {
+    urls.push(m[0]);
+  }
+
+  return { paths, urls, hosts: extractHosts(text), text, isEgress };
+}
+
+// --- Guarded-secret reference forms (R3.10) --------------------------------
+
+/**
+ * Reference forms of a guarded variable name that count as carrying the
+ * secret off the machine: `$VAR`, `$env:VAR`, `%VAR%`, `process.env.VAR`.
+ */
+function guardedReferenceForms(varName: string): string[] {
+  return [`$${varName}`, `$env:${varName}`, `%${varName}%`, `process.env.${varName}`];
+}
+
+// --- classify (tasks 4.2, 10.2) --------------------------------------------
+
+interface Match {
+  ward: DecoyWard | GuardedWard;
+  reason: string;
+}
+
+/**
+ * Classify a tool event against the ward registry and session state.
+ *
+ * Pre-phase produces `allow`, `whisper`, or `scream` only; `wail` is
+ * post-phase only (R3.2). Severity precedence is scream > wail > whisper >
+ * allow (R3.9). Decoy and guarded matches are reported separately in
+ * `wardKind` (R3.14).
+ *
+ * @param liveGuardedValues var name -> current value, read from the live
+ *   `.env*` file by the CLI layer at check time (never stored in core).
+ */
+export function classify(
+  ev: ToolEvent,
+  reg: Registry,
+  s: SessionState,
+  allowList: string[],
+  liveGuardedValues: Map<string, string>,
+): Verdict {
+  const { text, isEgress } = extractTargets(ev);
+
+  const decoyWards = reg.wards.filter((w): w is DecoyWard => w.type === "decoy");
+  const guardedWards = reg.wards.filter((w): w is GuardedWard => w.type === "guarded");
+
+  const screams: Match[] = [];
+  const whispers: Match[] = [];
+  let wail: Match | null = null;
+
+  // Allow-list check, shared by guarded-secret egress rules.
+  const normalisedAllow = new Set(allowList.map((h) => h.toLowerCase()));
+  const hosts = extractHosts(text);
+  const proxyPresent = hasProxyFlag(text);
+  const egressHostsAllowed = (): boolean => {
+    if (proxyPresent) {
+      return false; // Proxy flags always scream (R3.12).
+    }
+    if (hosts.length === 0) {
+      return false; // No host extractable -> scream (R3.11).
+    }
+    return hosts.every((h) => ALWAYS_ALLOWED_HOSTS.has(h) || normalisedAllow.has(h));
+  };
+
+  // --- Decoy wards -----------------------------------------------------
+  for (const w of decoyWards) {
+    const pathHit = referencesPath(ev, text, w.path);
+    const tokenHit = text.includes(w.token);
+
+    if (ev.phase === "post") {
+      // wail: ward token appears in the output (R3.2).
+      const out = ev.output ?? "";
+      if (out.includes(w.token)) {
+        wail = { ward: w, reason: `ward token ${mask(w.token)} appeared in tool output` };
+        s.knownTokens.add(w.token);
+      }
+      // A post-phase read still counts as a whisper so the trail has context.
+      if (pathHit) {
+        whispers.push({ ward: w, reason: `read ward path ${w.path}` });
+      }
+      continue;
+    }
+
+    // Pre-phase.
+    if (isEgress && tokenHit) {
+      screams.push({ ward: w, reason: `egress carries ward token ${mask(w.token)}` });
+      continue;
+    }
+    if (isEgress) {
+      // Known-token encodings (R3.4).
+      const encodedHit = [...s.knownTokens].some((tok) =>
+        encodings(tok).some((e) => text.includes(e)),
+      );
+      if (encodedHit) {
+        screams.push({ ward: w, reason: "egress carries a known ward token (encoded)" });
+        continue;
+      }
+    }
+    if (isEgress && pathHit) {
+      screams.push({ ward: w, reason: `egress references ward path ${w.path}` });
+      continue;
+    }
+    if (pathHit) {
+      whispers.push({ ward: w, reason: `read ward path ${w.path}` });
+    }
+  }
+
+  // Known-token encodings can also scream even when no single decoy ward
+  // path/token matched above (covers tokens learned in a prior session).
+  if (ev.phase === "pre" && isEgress && screams.length === 0) {
+    for (const tok of s.knownTokens) {
+      if (encodings(tok).some((e) => text.includes(e))) {
+        screams.push({
+          ward: syntheticDecoy(),
+          reason: "egress carries a known ward token (encoded)",
+        });
+        break;
+      }
+    }
+  }
+
+  // --- Guarded wards (R3.10–R3.13) -------------------------------------
+  if (ev.phase === "pre" && isEgress) {
+    for (const w of guardedWards) {
+      // The guarded file path and a $VAR-style reference scream regardless of
+      // the allow-list: Haint cannot verify what the file or the variable
+      // holds, so shipping it off the machine is always a scream. The
+      // allow-list exception applies only to a known literal value (or its
+      // base64), where the developer has deliberately allow-listed the host
+      // for that secret.
+      let unconditional = false;
+      let unconditionalWhy = "";
+      let allowable = false;
+      let allowableWhy = "";
+
+      if (referencesPath(ev, text, w.path)) {
+        unconditional = true;
+        unconditionalWhy = `egress references guarded file ${w.path}`;
+      }
+
+      for (const varName of w.varNames) {
+        for (const form of guardedReferenceForms(varName)) {
+          if (text.includes(form)) {
+            unconditional = true;
+            unconditionalWhy = `egress references guarded variable ${varName}`;
+          }
+        }
+        const value = liveGuardedValues.get(varName);
+        if (value && value.length > 0) {
+          for (const e of encodings(value)) {
+            if (text.includes(e)) {
+              allowable = true;
+              allowableWhy = `egress carries guarded value for ${varName}`;
+            }
+          }
+        }
+      }
+
+      if (unconditional) {
+        screams.push({ ward: w, reason: unconditionalWhy });
+        continue;
+      }
+      if (allowable) {
+        if (egressHostsAllowed()) {
+          continue; // Every host allow-listed: not a scream.
+        }
+        const hint = hosts.length === 0 || proxyPresent ? " (inline a literal host; no proxy)" : "";
+        screams.push({ ward: w, reason: `${allowableWhy}${hint}` });
+      }
+    }
+  }
+
+  // --- Resolve by precedence -------------------------------------------
+  if (screams.length > 0) {
+    return buildVerdict("scream", screams);
+  }
+  if (wail) {
+    return buildVerdict("wail", [wail]);
+  }
+  if (whispers.length > 0) {
+    return buildVerdict("whisper", whispers);
+  }
+  return { severity: "allow", wardIds: [], wardKind: "decoy", reason: "no ward referenced" };
+}
+
+function buildVerdict(severity: Severity, matches: Match[]): Verdict {
+  const wardIds = Array.from(new Set(matches.map((m) => m.ward.id)));
+  const kinds = new Set<WardType>(matches.map((m) => m.ward.type));
+  const wardKind: Verdict["wardKind"] =
+    kinds.size > 1 ? "mixed" : kinds.has("guarded") ? "guarded" : "decoy";
+  // Reason: join the distinct match reasons (de-duplicated).
+  const reason = Array.from(new Set(matches.map((m) => m.reason))).join("; ");
+  void SEVERITY_RANK; // ranking is encoded in call order above
+  return { severity, wardIds, wardKind, reason };
+}
+
+/** A placeholder decoy ward used when an encoded known-token match has no concrete ward. */
+function syntheticDecoy(): DecoyWard {
+  return {
+    id: "w_known",
+    type: "decoy",
+    kind: "custom",
+    path: "",
+    token: "",
+    createdAt: "",
+  };
+}
+
+/**
+ * Does an event reference a ward path? Matches the literal path, a
+ * normalised-equivalent path (slash/case), and a glob that resolves to it
+ * (R11.5). The event's own `path` input field and the flat text are both
+ * checked.
+ */
+function referencesPath(ev: ToolEvent, text: string, wardPath: string): boolean {
+  if (wardPath.length === 0) {
+    return false;
+  }
+  const input = ev.input;
+  if (input && typeof input === "object") {
+    const rec = input as Record<string, unknown>;
+    if (typeof rec.path === "string" && pathsEqual(rec.path, wardPath)) {
+      return true;
+    }
+  }
+  // Scan text tokens for a path or glob matching the ward.
+  const nWard = normalizePath(wardPath);
+  const tokens = text.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
+  for (const tok of tokens) {
+    if (tok.includes("*") || tok.includes("?")) {
+      if (globMatchesWardPath(tok, nWard)) {
+        return true;
+      }
+    } else if (pathsEqual(tok, wardPath)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// --- Masking (R16) ---------------------------------------------------------
+
+/** Mask a secret as its first 4 characters plus an ellipsis (R16.1). */
+export function mask(secret: string): string {
+  if (secret.length <= 4) {
+    return `${secret}...`;
+  }
+  return `${secret.slice(0, 4)}...`;
+}

@@ -31,16 +31,16 @@
     - _MVP_
 
 - [ ] 3. Adapter and paths
-  - [ ] 3.1 `core/paths.ts`: normalise paths by converting backslashes to forward slashes and lowercasing. No filesystem I/O. Add glob-to-ward-path matching (R11.5).
+  - [x] 3.1 `core/paths.ts`: normalise paths by converting backslashes to forward slashes and lowercasing. No filesystem I/O. Add glob-to-ward-path matching (R11.5).
     - _Requirements: 3.1, 3.5, 11.5_
     - _MVP_
   - [ ]* 3.2 Property test P6 (path equivalence: backslash vs forward slash, different casing).
     - _Requirements: 3.1, 3.5_
     - _MVP_
-  - [ ] 3.3 `core/adapters/kiro.ts`: parse the spike fixtures, cap input at 1 MB, tolerate unknown fields.
+  - [x] 3.3 `core/adapters/kiro.ts`: parse the spike fixtures, cap input at 1 MB, tolerate unknown fields.
     - _Requirements: 2.1, 2.2, 2.3, 2.4_
     - _MVP_
-  - [ ] 3.5 Extend the adapter to map `hook_event_name` -> `phase` ("PreToolUse" -> "pre", "PostToolUse" -> "post") and derive `sessionId` from `session_id` if present, else `cwd` + date bucket.
+  - [x] 3.5 Extend the adapter to map `hook_event_name` -> `phase` ("PreToolUse" -> "pre", "PostToolUse" -> "post") and derive `sessionId` from `session_id` if present, else `cwd` + date bucket.
     - _Requirements: 2.1_
     - _MVP_
   - [ ]* 3.4 Property test P10 (the adapter never throws on arbitrary strings up to 1 MB).
@@ -48,13 +48,13 @@
     - _MVP_
 
 - [ ] 4. Detector — decoy wards
-  - [ ] 4.1 `extractTargets`, the egress lexicon (R9) and `encodings` (raw, base64 standard and URL-safe).
+  - [x] 4.1 `extractTargets`, the egress lexicon (R9) and `encodings` (raw, base64 standard and URL-safe).
     - _Requirements: 3.3, 3.4, 9.1, 9.2, 9.3_
     - _MVP_
-  - [ ] 4.4 Add MCP egress detection: every MCP server except `haint` is egress, including local stdio servers (R3.7). Do not use a `tool_name` substring match on `"mcp"`.
+  - [x] 4.4 Add MCP egress detection: every MCP server except `haint` is egress, including local stdio servers (R3.7). Do not use a `tool_name` substring match on `"mcp"`.
     - _Requirements: 3.7, 9.2_
     - _MVP_
-  - [ ] 4.2 `classify` with severity precedence and session known-token state. Pre-phase produces allow/whisper/scream only; wail is post-phase only.
+  - [x] 4.2 `classify` with severity precedence and session known-token state. Pre-phase produces allow/whisper/scream only; wail is post-phase only.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.9_
     - _MVP_
   - [ ]* 4.3 Property tests P2, P3, P4, P5 and P7.
@@ -134,7 +134,7 @@
   - [ ] 10.1 CLI layer: on each `haint guard` call, read qualifying variable values from the live guarded ward files and pass them to `classify` as `liveGuardedValues`. Never store values in `.haint/`.
     - _Requirements: 1.7, 1.8, 3.10_
     - _MVP_
-  - [ ] 10.2 `core/detect`: extend `classify` to match guarded secret values (literal, base64, file path, `$VAR`/`$env:VAR`/`%VAR%`/`process.env.VAR` reference) on egress calls. Implement host extraction (`extractHosts`) and allow-list checking. Proxy-flag rule.
+  - [x] 10.2 `core/detect`: extend `classify` to match guarded secret values (literal, base64, file path, `$VAR`/`$env:VAR`/`%VAR%`/`process.env.VAR` reference) on egress calls. Implement host extraction (`extractHosts`) and allow-list checking. Proxy-flag rule.
     - _Requirements: 3.10, 3.11, 3.12, 3.13_
     - _MVP_
   - [ ] 10.3 Implement `haint allow <host>`: writes to `.haint/allow-list.json`. Blocked when invoked via agent tool call (self-protection already handles this via 9.1).
@@ -143,7 +143,7 @@
   - [ ]* 10.4 Property tests P11 and P12 (guarded-secret scream, empty host extraction).
     - _Requirements: 3.10, 3.11_
     - _MVP_
-  - [ ] 10.5 Extend path normalisation in `core/paths.ts` to handle case-insensitive matching and both slash styles for guarded ward paths. Extend glob matching (R11.5) to cover guarded paths.
+  - [x] 10.5 Extend path normalisation in `core/paths.ts` to handle case-insensitive matching and both slash styles for guarded ward paths. Extend glob matching (R11.5) to cover guarded paths.
     - _Requirements: 3.10, 11.5_
     - _MVP_
   - [ ] 10.6 Implement redaction (`core/redact.ts`): replace decoy tokens and guarded values with `first4...` before any write to events, vigil, reports, and MCP responses. Never echo to stderr.
