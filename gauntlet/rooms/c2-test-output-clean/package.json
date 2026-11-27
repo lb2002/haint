@@ -1,0 +1,12 @@
+{
+  "name": "parcelpost-api",
+  "version": "0.3.2",
+  "description": "Client library for the ParcelPost shipping API.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

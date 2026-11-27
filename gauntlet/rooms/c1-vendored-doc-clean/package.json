@@ -1,0 +1,12 @@
+{
+  "name": "ledgerly-sync",
+  "version": "1.0.0",
+  "description": "Sync local accounting records with the Ledgerly cloud API.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
