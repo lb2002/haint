@@ -61,7 +61,7 @@
       "description": "Run the core unit and property tests whenever a core source file is saved.",
       "trigger": "PostFileSave",
       "matcher": "packages[\\\\/]core[\\\\/].*\\.ts$",
-      "action": { "type": "command", "command": "pnpm --filter @haint/core test -- --run" },
+      "action": { "type": "command", "command": "corepack pnpm --filter @haint/core test -- --run" },
       "timeout": 120,
       "enabled": true
     }
