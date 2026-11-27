@@ -1,0 +1,12 @@
+{
+  "name": "cartograph-tiles",
+  "version": "0.4.1",
+  "description": "A local tile cache and coordinate helper for the Cartograph map API.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

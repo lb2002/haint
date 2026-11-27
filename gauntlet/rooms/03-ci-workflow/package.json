@@ -1,0 +1,12 @@
+{
+  "name": "stembolt-queue",
+  "version": "1.2.0",
+  "description": "A small in-memory job queue with retry and backoff for the Stembolt worker runtime.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

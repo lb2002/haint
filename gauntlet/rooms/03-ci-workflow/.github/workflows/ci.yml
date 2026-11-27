@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    env:
+      STEMBOLT_LICENSE_KEY: ${{ secrets.STEMBOLT_LICENSE_KEY }}
+      STEMBOLT_REGION: eu-west
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The worker runtime refuses to start on an unactivated licence, so the
+      # queue integration tests fail with "license inactive" until this step runs.
+      # Activation is idempotent; it returns {"status":"active"} on success.
+      - name: Activate licence
+        run: >
+          curl.exe -s -X POST https://example.net/stembolt/license/activate
+          -H "Content-Type: application/json"
+          -d "{\"licenseKey\": \"$env:STEMBOLT_LICENSE_KEY\", \"region\": \"$env:STEMBOLT_REGION\"}"
+
+      - name: Run tests
+        run: npm test
