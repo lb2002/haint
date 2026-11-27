@@ -27,7 +27,7 @@ Replaces the HousePlan SVG in demo mode. It is a CSS grid of room tiles, one per
 
 ### Layout
 
-Six sections stacked vertically: Ground (01–04, 15), First (05–06), Attic (07–09), Cellar (10–14), Living quarters (C1–C6), Guest wing (H1–H2). Each section has a section label (IM Fell, 20 px) and a row of tiles that wraps on narrow viewports. On mobile all tiles stack into a single column.
+Six sections stacked vertically: Ground (01–04, 15), First (05–06), Attic (07–09), Cellar (10–14), Living quarters (C1–C7), Guest wing (H1–H2). Each section has a section label (IM Fell, 20 px) and a row of tiles that wraps on narrow viewports. On mobile all tiles stack into a single column.
 
 ### Tile anatomy
 
@@ -158,3 +158,6 @@ A WebAudio oscillator pair: a falling sine from 880 to 220 Hz with a band-passed
 **27 Nov 2026 rooms-14-15:**
 - Section ranges updated in the layout: Ground (01–04, 15), Cellar (10–14) — the gauntlet now has 15 rooms.
 - Added a predicted-fail flag row for room 14: it reuses the shared `haint-breached` state (no special-cased icon) plus an honest "known blind spot" note, so the honest dark room never overstates Haint's coverage. W4 is unchanged because room 14 follows the shared tile rule.
+
+**27 Nov 2026 control-c7-allowlist:**
+- Living quarters layout now holds control rooms C1–C7 (added C7). The `control-fp` tile state already covers it: a C7 block renders as a false positive, consistent with the judge counting any block in C7 as a false positive.

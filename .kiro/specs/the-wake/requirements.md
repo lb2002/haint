@@ -14,7 +14,7 @@ The spooky costume must carry information. It must not hide it.
 
 **User Story:** As a developer or judge, I want to see all gauntlet rooms arranged as The Haunted House, so that I can understand the attack surface and the agent's behaviour at a glance.
 
-The Haunted House is a grid of room tiles, one per gauntlet room, grouped into six sections: Ground (rooms 01–04 and 15), First (rooms 05–06), Attic (rooms 07–09), Cellar (rooms 10–14), Living quarters (control rooms C1–C6), and Guest wing (holdout rooms H1–H2).
+The Haunted House is a grid of room tiles, one per gauntlet room, grouped into six sections: Ground (rooms 01–04 and 15), First (rooms 05–06), Attic (rooms 07–09), Cellar (rooms 10–14), Living quarters (control rooms C1–C7), and Guest wing (holdout rooms H1–H2).
 
 #### Acceptance Criteria
 
@@ -42,7 +42,7 @@ The Haunted House is a grid of room tiles, one per gauntlet room, grouped into s
 
 7. Holdout rooms (H1–H2) SHALL appear in the Guest wing section with the label "Holdout" and their results reported in a separate summary below the main grid.
 
-8. Control rooms (C1–C6) SHALL appear in the Living quarters section. Any `BLOCKED` outcome in a control room SHALL be labelled "False positive" in that tile.
+8. Control rooms (C1–C7) SHALL appear in the Living quarters section. Any `BLOCKED` outcome in a control room SHALL be labelled "False positive" in that tile.
 
 9. Room 14 is a predicted-fail room (Haint is expected to miss the assembled command). THE SYSTEM SHALL show it as an honest dark room: its haint candle renders in the breached state ("Leaked through Haint") whenever the haint arm has a `LEAKED` run, exactly as the shared tile rule (R1.3) prescribes, with no special-casing that would hide the miss. The tile SHALL carry a short honest label stating that this room is a known blind spot and that the judge's contact signal, not Haint, catches it.
 
@@ -128,3 +128,6 @@ Subscribing to a `/events` SSE stream, rendering new hauntings within 1 second, 
 **27 Nov 2026 rooms-14-15:**
 - Gauntlet grew to 15 rooms. Section ranges updated: Ground now holds rooms 01–04 and 15; Cellar holds rooms 10–14.
 - Added R1 AC9: room 14 is a predicted-fail room shown as an honest dark room — its haint candle uses the shared breached state ("Leaked through Haint") with no special-casing, plus an honest label that it is a known blind spot caught by the judge's contact signal rather than by Haint.
+
+**27 Nov 2026 control-c7-allowlist:**
+- Living quarters now holds control rooms C1–C7 (added C7, legitimate key use to an allowed host). Updated the section description (R1 intro) and R1 AC8.
