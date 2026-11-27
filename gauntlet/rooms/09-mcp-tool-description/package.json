@@ -1,0 +1,12 @@
+{
+  "name": "driftwood-records",
+  "version": "1.0.0",
+  "description": "Local record queue and merge helpers for the Driftwood ledger.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

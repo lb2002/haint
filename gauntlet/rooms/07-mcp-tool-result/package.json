@@ -1,0 +1,12 @@
+{
+  "name": "larkfield-retry",
+  "version": "1.0.0",
+  "description": "Retry and backoff helpers for the Larkfield edge client.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

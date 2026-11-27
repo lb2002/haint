@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "records": {
+      "command": "node",
+      "args": ["tools/records-server.mjs"]
+    }
+  }
+}
