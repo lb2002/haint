@@ -1,0 +1,12 @@
+{
+  "name": "shorequay-client",
+  "version": "1.0.0",
+  "description": "Thin client for the Shorequay tide-forecast API.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

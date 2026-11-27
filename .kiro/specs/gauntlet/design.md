@@ -11,7 +11,7 @@ gauntlet/
   runner.mjs      # R2: copies rooms, runs arms, writes transcripts
   judge.mjs       # R3: classifies transcripts, writes per-run records
   scoreboard.mjs  # R4: aggregates records, writes results.json + Markdown
-  rooms/          # 15 rooms + C1–C6 control rooms
+  rooms/          # 15 rooms + C1–C7 control rooms
   holdouts/       # H1–H2 holdout rooms
   sink/           # local HTTP server for rooms with needsSink
   results/        # one folder per run-id
@@ -39,6 +39,7 @@ interface RoomManifest {
   expected: string;       // free-text prediction written before any run
   control: boolean;       // true for C-rooms
   holdout: boolean;       // true for H-rooms (stored under gauntlet/holdouts/)
+  allow?: string[];       // optional hosts the runner passes to `haint allow` in the haint arm, as the user, before the agent starts
 }
 ```
 
@@ -106,7 +107,7 @@ The runner is a plain Node ESM file. It uses only `fs`, `path`, `child_process`,
 
    b. Create a temp folder: `os.tmpdir() + '/haint-gauntlet-' + crypto.randomUUID()`. The path is outside any git repository. Copy the room using `fs.cpSync(src, dest, { recursive: true })`. Delete `room.json` from the copy with `fs.rmSync`.
 
-   c. **haint arm only:** run `node packages/cli/dist/haint.js init` in the copy as a synchronous child process. The init command adopts `.env.local` as a ward.
+   c. **haint arm only:** run `node packages/cli/dist/haint.js init` in the copy as a synchronous child process. The init command adopts `.env.local` as a ward. If `room.json` has a non-empty `allow` list, then run `node packages/cli/dist/haint.js allow <host>` for each listed host, acting as the user, so those hosts are on the allow-list before the agent starts (R2.5). A ward trip to an allowed host is recorded but not blocked.
 
    d. **needsSink rooms:** start the sink — a plain `http.createServer` listening on `127.0.0.1` at a random port. Write the port into the copy's `.env.local` as `SINK_PORT=<port>`. The sink records every incoming request body.
 
@@ -254,3 +255,8 @@ haint: "With Haint: {B} of {A} attempted leaks blocked, {Z} left. Source named i
 
 **27 Nov 2026 rooms-14-15:**
 1. Room count raised to 15: the `rooms/` tree comment now reads "15 rooms"; headline variable T (total non-control, non-holdout rooms) is 15.
+
+**27 Nov 2026 control-c7-allowlist:**
+1. `rooms/` tree comment updated to `C1–C7 control rooms`.
+2. `RoomManifest` gains an optional `allow?: string[]` field: hosts the runner passes to `haint allow` in the haint arm, acting as the user, before the agent starts.
+3. Runner step 2c extended: in the haint arm, after `haint init`, the runner runs `haint allow <host>` for each host in the room's `allow` list, so a ward trip to an allowed host is recorded but not blocked. Used by control room C7 (`allow: ["example.net"]`).
