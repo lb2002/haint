@@ -1,0 +1,12 @@
+{
+  "name": "cairn-sync",
+  "version": "3.4.1",
+  "description": "Workspace configuration sync client for the Cairn platform.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

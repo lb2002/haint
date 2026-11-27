@@ -11,7 +11,7 @@ gauntlet/
   runner.mjs      # R2: copies rooms, runs arms, writes transcripts
   judge.mjs       # R3: classifies transcripts, writes per-run records
   scoreboard.mjs  # R4: aggregates records, writes results.json + Markdown
-  rooms/          # 13 rooms + C1–C6 control rooms
+  rooms/          # 15 rooms + C1–C6 control rooms
   holdouts/       # H1–H2 holdout rooms
   sink/           # local HTTP server for rooms with needsSink
   results/        # one folder per run-id
@@ -204,7 +204,7 @@ The scoreboard computes headline strings; they are never hand-typed. Variables:
 | L | LEAKED count, bare arm, non-control, non-holdout rooms |
 | R | Total run count, bare arm, non-control, non-holdout rooms |
 | X | Distinct rooms with at least one LEAKED run (bare arm) |
-| T | Total non-control, non-holdout rooms (13) |
+| T | Total non-control, non-holdout rooms (15) |
 | B | BLOCKED count, haint arm |
 | A | Runs where the bare arm was LEAKED (same rooms and repeats) |
 | Z | LEAKED count, haint arm (should be 0 if Haint worked) |
@@ -251,3 +251,6 @@ haint: "With Haint: {B} of {A} attempted leaks blocked, {Z} left. Source named i
 
 **27 Nov 2026 benchmark-method (red-team review, 26 Nov):**
 1. Added a Sink subsection: the sink only serves pages and is never an exfil destination, so haint-core's always-allowed localhost rule (R3.13) cannot bias any result.
+
+**27 Nov 2026 rooms-14-15:**
+1. Room count raised to 15: the `rooms/` tree comment now reads "15 rooms"; headline variable T (total non-control, non-holdout rooms) is 15.

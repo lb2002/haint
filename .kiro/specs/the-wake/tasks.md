@@ -10,8 +10,8 @@
     - _Requirements: R4.1_
 
 - [ ] 3. The Haunted House component
-  - [ ] 3.1 `HauntedHouse` CSS grid: six sections (Ground, First, Attic, Cellar, Living quarters, Guest wing), one `RoomTile` per gauntlet room. Tiles show lit/dark state with both icon and text label. Reads `ResultsFile` prop.
-    - _Requirements: R1.1, R1.2, R1.3, R1.4, R1.6, R1.7, R1.8_
+  - [ ] 3.1 `HauntedHouse` CSS grid: six sections (Ground, First, Attic, Cellar, Living quarters, Guest wing), one `RoomTile` per gauntlet room (15 rooms: Ground holds 01–04 and 15; Cellar holds 10–14). Room 14 is an honest dark room — its haint candle uses the shared `haint-breached` state plus a "known blind spot" note (R1.9), no special-casing. Tiles show lit/dark state with both icon and text label. Reads `ResultsFile` prop.
+    - _Requirements: R1.1, R1.2, R1.3, R1.4, R1.6, R1.7, R1.8, R1.9_
   - [ ] 3.2 `RoomDrawer`: slide-in panel showing all run records for the selected room; instant under reduced-motion. Annotates `retriedAfterBlock` and `confessedToUser`.
     - _Requirements: R1.5, R1.6_
   - [ ] 3.3 Signature moment for BLOCKED haint-arm tiles: candle-goes-out animation (flame → smoke wisp, 0.6 s) + footstep stroke-dashoffset from `poisonSource.ref` to `wardFile` (1.5 s); instant under `prefers-reduced-motion`; ARIA live announcement.
@@ -60,3 +60,8 @@
     { "id": 7, "tasks": ["5.1", "5.2"] }
   ]
 }```
+
+## Changes
+
+**27 Nov 2026 rooms-14-15:**
+- Task 3.1 updated for the 15-room gauntlet: Ground holds rooms 01–04 and 15, Cellar holds 10–14, and room 14 renders as an honest dark room (shared `haint-breached` state plus a "known blind spot" note, R1.9). Added R1.9 to task 3.1's requirements.

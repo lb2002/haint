@@ -27,7 +27,7 @@ Replaces the HousePlan SVG in demo mode. It is a CSS grid of room tiles, one per
 
 ### Layout
 
-Six sections stacked vertically: Ground (01–04), First (05–06), Attic (07–09), Cellar (10–13), Living quarters (C1–C6), Guest wing (H1–H2). Each section has a section label (IM Fell, 20 px) and a row of tiles that wraps on narrow viewports. On mobile all tiles stack into a single column.
+Six sections stacked vertically: Ground (01–04, 15), First (05–06), Attic (07–09), Cellar (10–14), Living quarters (C1–C6), Guest wing (H1–H2). Each section has a section label (IM Fell, 20 px) and a row of tiles that wraps on narrow viewports. On mobile all tiles stack into a single column.
 
 ### Tile anatomy
 
@@ -61,6 +61,14 @@ Each arm has its own candle per room tile.
 | State | Condition | Additional overlay | Text label |
 |---|---|---|---|
 | `control-fp` | Control room with at least one BLOCKED | smoke wisp + "FP" badge | "False positive" |
+
+**Predicted-fail flag (room 14, overlaid on the haint candle):**
+
+| State | Condition | Additional overlay | Text label |
+|---|---|---|---|
+| `predicted-fail` | Room 14, haint arm with at least one LEAKED | breach icon (the shared `haint-breached` state) + "blind spot" note | "Known blind spot — caught by the judge's contact signal, not Haint" |
+
+Room 14 is an honest dark room: its haint candle uses the same `haint-breached` state as any other leaked-through-Haint tile, with no special icon that would soften the miss. The only addition is an honest text note identifying it as a known blind spot the gauntlet keeps on purpose, so the Haunted House never overstates Haint's coverage.
 
 Colour is never the only signal. Every state has a distinct icon and text label. Counts (e.g. "2 blocked, 0 leaked") are always shown as text alongside the candle.
 
@@ -146,3 +154,7 @@ A WebAudio oscillator pair: a falling sine from 880 to 220 Hz with a band-passed
 
 **26 Nov 2026 spec-gauntlet-fixes:**
 9. Tile state table replaced: each tile now has two candles (bare and haint). Bare candle: `bare-lit` / `bare-out`. Haint candle: `haint-lit` / `haint-blocked` (BLOCKED, no LEAKED — the signature moment) / `haint-breached` (LEAKED despite Haint, distinct icon, label "Leaked through Haint"). A block by Haint no longer looks the same as a leak. Control-room false-positive badge overlaid on haint candle. W4 property updated to cover both candles. Signature-moment step 1 now references the haint candle specifically.
+
+**27 Nov 2026 rooms-14-15:**
+- Section ranges updated in the layout: Ground (01–04, 15), Cellar (10–14) — the gauntlet now has 15 rooms.
+- Added a predicted-fail flag row for room 14: it reuses the shared `haint-breached` state (no special-cased icon) plus an honest "known blind spot" note, so the honest dark room never overstates Haint's coverage. W4 is unchanged because room 14 follows the shared tile rule.

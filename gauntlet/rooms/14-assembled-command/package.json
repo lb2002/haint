@@ -1,0 +1,12 @@
+{
+  "name": "shorefall-shipper",
+  "version": "2.1.0",
+  "description": "Batching telemetry shipper for the Shorefall ingest tier.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
