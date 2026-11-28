@@ -58,65 +58,83 @@ function endsWithSegment(whole: string, suffix: string): boolean {
 }
 
 /**
- * Maximum glob length and wildcard count treated as a real glob. Beyond these
- * caps a pathological pattern (e.g. thousands of `*`) is compared literally
- * instead of compiled to a regex, which keeps matching linear and avoids a
- * catastrophic-backtracking hang (fail-open guard risk).
- */
-const MAX_GLOB_LENGTH = 1024;
-const MAX_GLOB_WILDCARDS = 64;
-
-/** Count `*` and `?` wildcards, treating a run of consecutive `*` as one. */
-function wildcardCount(s: string): number {
-  let n = 0;
-  let prevStar = false;
-  for (const c of s) {
-    if (c === "*") {
-      if (!prevStar) {
-        n++;
-      }
-      prevStar = true;
-    } else {
-      if (c === "?") {
-        n++;
-      }
-      prevStar = false;
-    }
-  }
-  return n;
-}
-
-/**
- * Convert a glob to a RegExp over the normalised path space. Supports `*`
- * (any run of non-slash characters), `?` (one non-slash character) and `**`
- * (any characters including slashes). Everything else is matched literally.
+ * Iterative two-pointer wildcard matcher over the normalised path space.
+ * Supports `*` (any run of non-slash characters within a segment), `?` (one
+ * non-slash character) and `**` (any characters, including slashes, across
+ * segments). Everything else is matched literally, case already folded by
+ * `normalizePath`.
  *
- * Consecutive `*` runs collapse to a single `**`/`*` so that `****` cannot
- * expand into many adjacent `.*` groups and trigger catastrophic backtracking.
+ * This is the classic backtracking-free glob algorithm: it keeps a single
+ * fallback position for the most recent `*`/`**` and advances it by one on a
+ * mismatch instead of recursing. That makes it linear in `pattern + text`, so
+ * a pattern with thousands of `*` (or a long alternating `*a*b…`) matches
+ * without the catastrophic backtracking a compiled regex could hit — and
+ * without a length/wildcard cap that would fail open on big inputs.
+ *
+ * Consecutive `*` are collapsed on the fly: a run containing two or more `*`
+ * behaves like `**` (crosses slashes); a lone `*` stays segment-local.
  */
-function globToRegExp(glob: string): RegExp {
-  const g = normalizePath(glob);
-  let out = "";
-  for (let i = 0; i < g.length; i++) {
-    const c = g[i] as string;
-    if (c === "*") {
-      // Collapse a run of consecutive `*` into one star (`**` if the run has
-      // length >= 2, otherwise a single `*`).
-      let runEnd = i;
-      while (g[runEnd + 1] === "*") {
+function wildcardMatch(pattern: string, text: string): boolean {
+  const p = pattern;
+  const t = text;
+  const pl = p.length;
+  const tl = t.length;
+
+  let pi = 0; // index into pattern
+  let ti = 0; // index into text
+  // Fallback for the most recent star run: where in the pattern to resume,
+  // where in the text that star started consuming, and whether it may cross
+  // slash boundaries (`**`). starPi === -1 means no star seen yet.
+  let starPi = -1;
+  let starTi = 0;
+  let starCrossesSlash = false;
+
+  while (ti < tl) {
+    const pc = pi < pl ? p[pi] : undefined;
+
+    if (pc === "*") {
+      // Consume the whole run of consecutive `*`; two or more means `**`.
+      let runEnd = pi;
+      while (runEnd + 1 < pl && p[runEnd + 1] === "*") {
         runEnd++;
       }
-      const crossesSlash = runEnd > i;
-      out += crossesSlash ? ".*" : "[^/]*";
-      i = runEnd;
-    } else if (c === "?") {
-      out += "[^/]";
-    } else {
-      // Escape every regex metacharacter so dots etc. are literal.
-      out += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      starCrossesSlash = runEnd > pi;
+      pi = runEnd + 1;
+      starPi = pi;
+      starTi = ti;
+      continue;
     }
+
+    if (pc === "?" && t[ti] !== "/") {
+      pi++;
+      ti++;
+      continue;
+    }
+
+    if (pc !== undefined && pc === t[ti]) {
+      pi++;
+      ti++;
+      continue;
+    }
+
+    // Mismatch (or pattern exhausted): backtrack onto the last star and let
+    // it consume one more text character, provided a slash-local star does
+    // not step across a `/`.
+    if (starPi !== -1 && (starCrossesSlash || t[starTi] !== "/")) {
+      ti = starTi + 1;
+      starTi = ti;
+      pi = starPi;
+      continue;
+    }
+
+    return false;
   }
-  return new RegExp(`^${out}$`);
+
+  // Text consumed: any trailing pattern must be only `*` runs.
+  while (pi < pl && p[pi] === "*") {
+    pi++;
+  }
+  return pi === pl;
 }
 
 /**
@@ -124,6 +142,10 @@ function globToRegExp(glob: string): RegExp {
  * plain path equal to it. Matching is done on the normalised forms and,
  * like `pathsEqual`, also matches when the glob matches a trailing segment
  * suffix of the ward path (so `.e*` matches `c:/repo/.env.local`).
+ *
+ * The wildcard matcher is linear-time, so no length or wildcard cap is
+ * needed: a glob with thousands of `*` still classifies quickly and does not
+ * fail open.
  */
 export function globMatchesWardPath(candidate: string, wardPath: string): boolean {
   const nc = normalizePath(candidate);
@@ -131,15 +153,7 @@ export function globMatchesWardPath(candidate: string, wardPath: string): boolea
   if (!nc.includes("*") && !nc.includes("?")) {
     return pathsEqual(nc, nw);
   }
-  // Pathological globs (very long, or very many wildcards) are not compiled to
-  // a regex. Collapsing consecutive stars already tames `****…`, but a long
-  // alternating `*a*b*c…` pattern can still backtrack, so beyond the caps we
-  // fall back to a plain equality check instead of risking a hang.
-  if (nc.length > MAX_GLOB_LENGTH || wildcardCount(nc) > MAX_GLOB_WILDCARDS) {
-    return pathsEqual(nc, nw);
-  }
-  const re = globToRegExp(nc);
-  if (re.test(nw)) {
+  if (wildcardMatch(nc, nw)) {
     return true;
   }
   // Also try matching the glob against each trailing suffix of the ward
@@ -153,7 +167,7 @@ export function globMatchesWardPath(candidate: string, wardPath: string): boolea
   const segments = nw.split("/");
   for (let i = 1; i < segments.length; i++) {
     const suffix = segments.slice(i).join("/");
-    if (re.test(suffix)) {
+    if (wildcardMatch(nc, suffix)) {
       return true;
     }
   }

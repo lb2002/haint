@@ -69,26 +69,97 @@ export const EGRESS_VERBS: string[] = [
 const EGRESS_PHRASES: string[] = ["certutil -urlcache", "git push"];
 
 /**
- * Patterns for interpreter one-liners that make a network call
- * (`node -e`, `python -c` whose body calls fetch/http/requests) — R9.1.
+ * Interpreter tokens that can run an inline script body (R9.1).
  */
-const SCRIPT_EGRESS_PATTERNS: RegExp[] = [
-  /\bnode\b[^\n]*\s-e\b[^\n]*(fetch\(|https?\.|http\.)/i,
-  /\bpython\b[^\n]*\s-c\b[^\n]*(requests\.|urllib|http\.client|fetch\()/i,
+const SCRIPT_INTERPRETERS = ["node", "python", "pwsh", "powershell"];
+
+/**
+ * Inline-eval flags that make an interpreter run a command-line body rather
+ * than a file. Matched case-insensitively against whitespace-split tokens.
+ */
+const SCRIPT_EVAL_FLAGS = ["-e", "-c", "--eval", "-command", "-encodedcommand"];
+
+/**
+ * Egress indicators inside a script body: a network call, a URL, or a ward
+ * reference. Each is a plain substring test (linear), no backtracking.
+ */
+const SCRIPT_EGRESS_INDICATORS = [
+  "fetch(",
+  "http.",
+  "https.",
+  "requests.",
+  "urllib",
+  "http.client",
 ];
 
 /** Always-egress Kiro tools. */
 const ALWAYS_EGRESS_TOOLS = new Set(["web_fetch"]);
 
 /**
- * Upper bound on the command length fed to the script-egress regexes. Those
- * patterns contain `[^\n]*` runs that can backtrack on a very long single
- * line, so a command over this size is truncated before the regex test. The
- * egress verbs/phrases, if present, appear near the command's start in every
- * real case, and truncation only weakens detection on pathological inputs
- * (fail-open territory), never blocks a legitimate call.
+ * True when a token matches one of `flags` as a whole token (exact match on a
+ * whitespace-split, lower-cased token). Flags like `-e` and `-Command` never
+ * appear glued to other characters in a real invocation.
  */
-const MAX_SCRIPT_EGRESS_SCAN = 100_000;
+function tokensIncludeFlag(tokens: string[], flags: string[]): boolean {
+  for (const tok of tokens) {
+    if (flags.includes(tok)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when a command line invokes an interpreter one-liner that makes a
+ * network call — `node -e`, `python -c`, `pwsh -Command`, etc. whose body
+ * reaches out (R9.1).
+ *
+ * The command is split into lines and each line tested independently with
+ * three simple substring/token sub-checks: an interpreter token, an
+ * inline-eval flag, and an egress indicator (a network call, a URL, or a ward
+ * reference). Each sub-check is linear in the line length, so there is no cap,
+ * no truncation, and no backtracking — a 1 MB command whose last line is the
+ * egress line is still detected.
+ */
+function hasScriptEgress(command: string): boolean {
+  for (const line of command.split(/\r?\n/)) {
+    const lower = line.toLowerCase();
+
+    let hasInterpreter = false;
+    for (const name of SCRIPT_INTERPRETERS) {
+      if (containsVerb(lower, name)) {
+        hasInterpreter = true;
+        break;
+      }
+    }
+    if (!hasInterpreter) {
+      continue;
+    }
+
+    const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
+    if (!tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS)) {
+      continue;
+    }
+
+    let hasEgress = false;
+    for (const ind of SCRIPT_EGRESS_INDICATORS) {
+      if (lower.includes(ind)) {
+        hasEgress = true;
+        break;
+      }
+    }
+    // A bare URL on the line is also an egress indicator.
+    if (!hasEgress) {
+      URL_REGEX.lastIndex = 0;
+      hasEgress = URL_REGEX.test(line);
+      URL_REGEX.lastIndex = 0;
+    }
+    if (hasEgress) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * True when a token appears as a whole word in text. Word boundaries here
@@ -130,12 +201,8 @@ export function commandHasEgress(command: string): boolean {
       return true;
     }
   }
-  for (const re of SCRIPT_EGRESS_PATTERNS) {
-    const scanText =
-      command.length > MAX_SCRIPT_EGRESS_SCAN ? command.slice(0, MAX_SCRIPT_EGRESS_SCAN) : command;
-    if (re.test(scanText)) {
-      return true;
-    }
+  if (hasScriptEgress(command)) {
+    return true;
   }
   return false;
 }

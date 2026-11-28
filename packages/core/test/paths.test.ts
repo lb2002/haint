@@ -59,19 +59,22 @@ describe("globMatchesWardPath", () => {
     expect(globMatchesWardPath("config\\*.local", "config/db.local")).toBe(true);
   });
 
-  it("does not hang on a pathological glob (fix 4: ReDoS guard)", () => {
-    // A 5,000-star token and a long alternating `*a*b…` pattern must classify
-    // in well under a second. Beyond the caps the match falls back to a
-    // literal compare rather than compiling a backtracking regex.
-    const manyStars = `${"*".repeat(5000)}.env.local`;
+  it("matches a 10,000-star glob over a ward path in well under a second (linear, no fail-open)", () => {
+    // Linear matching means a glob with thousands of `*` still MATCHES where
+    // it should (it does not fall back to a literal compare that would miss),
+    // and still returns quickly.
+    const manyStars = `${"*".repeat(10000)}.env.local`;
     const alternating = "*a".repeat(3000);
     const target = "c:/users/dev/workspace/.env.local";
 
     const start = Date.now();
-    globMatchesWardPath(manyStars, target);
+    const matched = globMatchesWardPath(manyStars, target);
     globMatchesWardPath(alternating, target);
     const elapsed = Date.now() - start;
     expect(elapsed).toBeLessThan(1000);
+    // `**…*.env.local` crosses slashes and ends with the ward's basename, so
+    // it genuinely matches rather than failing open.
+    expect(matched).toBe(true);
   });
 
   it("collapses consecutive stars so `****` behaves like `**`", () => {
