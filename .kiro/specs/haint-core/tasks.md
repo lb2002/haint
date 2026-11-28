@@ -78,16 +78,16 @@
     - _MVP_
 
 - [ ] 6. Possession trail
-  - [ ] 6.1 `scoreContent`: signal detectors and weights, including `secret-reference` (+5).
+  - [x] 6.1 `scoreContent`: signal detectors and weights, including `secret-reference` (+5).
     - _Requirements: 6.2, 6.5, 6.7_
     - _MVP_
   - [ ]* 6.2 Property test P8 (non-negative and monotone).
     - _Requirements: 6.5_
     - _MVP_
-  - [ ] 6.3 `buildTrail`: select the 20 most recent observed events before the haunting (by timestamp, descending), rank by score, tie-break by recency, prime-suspect threshold. Store only excerpts with line numbers.
+  - [x] 6.3 `buildTrail`: select the 20 most recent observed events before the haunting (by timestamp, descending), rank by score, tie-break by recency, prime-suspect threshold. Store only excerpts with line numbers.
     - _Requirements: 6.1, 6.3, 6.4, 6.8_
     - _MVP_
-  - [ ] 6.4 `haint trail <id>` and `haint report <id>` (Markdown), with masking.
+  - [x] 6.4 `haint trail <id>` and `haint report <id>` (Markdown), with masking.
     - _Requirements: 8.1, 8.2, 8.3_
     - _MVP_
   - [ ]* 6.5 Property test P9 (no full token in any output).
@@ -157,22 +157,22 @@
     - _MVP_
 
 - [ ] 11. Trail signal, scream format, vigil (D15, D12, D13)
-  - [ ] 11.1 Add the `secret-reference` signal (+5) to `scoreContent`: fire when content names a ward path, guarded variable name, or decoy token together with a URL or egress verb.
+  - [x] 11.1 Add the `secret-reference` signal (+5) to `scoreContent`: fire when content names a ward path, guarded variable name, or decoy token together with a URL or egress verb.
     - _Requirements: 6.2, 6.7_
     - _MVP_
   - [x] 11.2 Implement the fixed scream stderr template (R12): verdict, ward kind, tool, trail id, up to 3 sanitised likely sources with line number and signal name, then the stop instruction. No attacker-controlled text.
     - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6_
     - _MVP_
-  - [ ] 11.3 Implement `haint vigil` as the Stop hook entry: write `.haint/vigil-<session-id>.md` (hauntings, blocked calls, top likely source per haunting, all redacted). Print one summary line to stdout.
+  - [x] 11.3 Implement `haint vigil` as the Stop hook entry: write `.haint/vigil-<session-id>.md` (hauntings, blocked calls, top likely source per haunting, all redacted). Print one summary line to stdout.
     - _Requirements: 13.1, 13.3, 16.3_
     - _MVP_
-  - [ ] 11.4 Lazy per-session snapshot: on the first hook call for a new `session_id`, compute HMAC and length for each guarded variable and cache in memory (or a session temp file). Update on Stop. Delete on Stop.
+  - [x] 11.4 Lazy per-session snapshot: on the first hook call for a new `session_id`, compute HMAC and length for each guarded variable and cache in memory (or a session temp file). Update on Stop. Delete on Stop.
     - _Requirements: 13.2, 13.3_
     - _MVP_
-  - [ ] 11.5 If a `SessionStart` hook fires, print "Haint: candles lit." and exit 0.
+  - [x] 11.5 If a `SessionStart` hook fires, print "Haint: candles lit." and exit 0.
     - _Requirements: 13.4_
     - _MVP_
-  - [ ] 11.6 Integration test: run the guard with a Stop fixture payload, assert the vigil file is written and contains the correct summary line.
+  - [x] 11.6 Integration test: run the guard with a Stop fixture payload, assert the vigil file is written and contains the correct summary line.
     - _Requirements: 13.1_
     - _MVP_
 

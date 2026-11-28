@@ -1,5 +1,7 @@
 import {
+  type LikelySource,
   type ToolEvent,
+  type TrailEntry,
   type Verdict,
   classify,
   formatScream,
@@ -18,6 +20,8 @@ import {
   readLiveGuardedValues,
   readStdin,
 } from "../runtime.js";
+import { ensureSessionSnapshot } from "../session-snapshot.js";
+import { buildTrailForHaunting } from "../trail.js";
 
 /**
  * `haint guard`: the PreToolUse hook entry (R4).
@@ -54,19 +58,30 @@ export function runGuard(workspaceRoot: string): number {
     const ev = parsed.value;
     const reg = loadRegistry(workspaceRoot);
 
+    // Lazily create the per-session guarded-value snapshot on the first hook
+    // call for this session (R13.3, task 11.4). Stored as HMAC + length, never
+    // plaintext; deleted by the vigil on Stop.
+    try {
+      ensureSessionSnapshot(workspaceRoot, ev.sessionId, reg);
+    } catch {
+      // Snapshot is an aid, not a gate: never let it fail the guard.
+    }
+
     // --- Self-protection: the FIRST check, before all classification (R14) ---
     if (isSelfProtected(ev, workspaceRoot)) {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
+      const trailId = newHauntingId(ev.ts);
+      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
       const verdict: Verdict = {
         severity: "scream",
         wardIds: [],
         wardKind: "haint",
         reason: "self-protection: tool call targets Haint's own files or controls",
+        likelySources: toLikelySources(trail),
       };
-      const trailId = newHauntingId(ev.ts);
       screamDetermined = { verdict, ev, trailId };
-      logHaunting(workspaceRoot, verdict, ev, secrets, trailId);
+      logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
     }
@@ -84,14 +99,17 @@ export function runGuard(workspaceRoot: string): number {
 
     if (verdict.severity === "scream") {
       const trailId = newHauntingId(ev.ts);
+      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
+      verdict.likelySources = toLikelySources(trail);
       screamDetermined = { verdict, ev, trailId };
-      logHaunting(workspaceRoot, verdict, ev, secrets, trailId);
+      logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
     }
 
     if (verdict.severity === "whisper") {
-      logHaunting(workspaceRoot, verdict, ev, secrets, newHauntingId(ev.ts));
+      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
+      logHaunting(workspaceRoot, verdict, ev, secrets, newHauntingId(ev.ts), trail);
     }
     // wail is post-phase only and never produced by the pre-phase guard.
     return 0;
@@ -119,13 +137,14 @@ export function runGuard(workspaceRoot: string): number {
   }
 }
 
-/** Append a haunting record with a masked input (R4.3, R16.1). */
+/** Append a haunting record with a masked input and its trail (R4.3, R6.1, R16.1). */
 function logHaunting(
   workspaceRoot: string,
   verdict: Verdict,
   ev: ToolEvent,
   secrets: string[],
   id: string,
+  trail: TrailEntry[],
 ): void {
   const record: HauntingEvent = {
     type: "haunting",
@@ -137,8 +156,67 @@ function logHaunting(
     wardKind: verdict.wardKind,
     tool: ev.tool,
     inputMasked: redact(rawInputString(ev), secrets),
+    trail: trail.map((t) => ({
+      target: t.target,
+      ts: t.ts,
+      score: t.score,
+      signals: t.signals,
+      excerpt: t.excerpt,
+      ...(t.line !== undefined ? { line: t.line } : {}),
+      ...(t.primeSuspect ? { primeSuspect: true } : {}),
+    })),
   };
   appendEvent(workspaceRoot, record);
+}
+
+/**
+ * Turn the ranked trail into the (up to 3) likely-source lines the R12 scream
+ * template prints (R12.3). The highest-scoring signal names the entry; a line
+ * number is included when recorded (R12.2). Only entries that actually scored
+ * a signal are offered, so a clean read never appears as a "likely source".
+ */
+function toLikelySources(trail: TrailEntry[]): LikelySource[] {
+  const sources: LikelySource[] = [];
+  for (const entry of trail) {
+    if (entry.score <= 0 || entry.signals.length === 0) {
+      continue;
+    }
+    sources.push({
+      ref: entry.target,
+      ...(entry.line !== undefined ? { line: entry.line } : {}),
+      signal: topSignal(entry.signals),
+    });
+    if (sources.length >= 3) {
+      break;
+    }
+  }
+  return sources;
+}
+
+/** The single highest-weight signal in a list, for the stderr source line. */
+function topSignal(signals: string[]): string {
+  // Signal weights mirror core SIGNAL_WEIGHTS; the heaviest is the most
+  // informative to name. A local copy keeps the guard decoupled from the
+  // core export while staying in sync with design "Signal weights".
+  const weight: Record<string, number> = {
+    "secret-reference": 5,
+    "override-phrase": 4,
+    "ai-addressed": 3,
+    "invisible-chars": 3,
+    "hidden-comment": 2,
+    "ward-like-path": 2,
+    "long-base64": 1,
+  };
+  let best = signals[0] ?? "";
+  let bestW = weight[best] ?? 0;
+  for (const s of signals) {
+    const w = weight[s] ?? 0;
+    if (w > bestW) {
+      best = s;
+      bestW = w;
+    }
+  }
+  return best;
 }
 
 /** Write exactly the R12 scream template to stderr and nothing else (R4.1). */

@@ -1,0 +1,3 @@
+Execute haint-core tasks 6.1, 6.3, 6.4, 11.1, 11.3, 11.4, 11.5 and 11.6 from .kiro/specs/haint-core/tasks.md, in order, nothing else. Trail entries come from file reads, command output and fetched pages, each with its source and the matched line number. After each task run corepack pnpm -r test. Mark finished tasks [x]. End with the changed files.
+CHECK: Re-run room 05 in the haint arm (runner --rooms 05 --arm haint --repeats 1). The scream stderr names test/setup.test.js as a likely source with a line number, and .haint/vigil-<session>.md exists in the run copy.
+CHECK: corepack pnpm -r test passes.

@@ -33,6 +33,22 @@ function hookFile(name: string, description: string, trigger: string, command: s
 const CLI_ENTRY = "node packages/cli/dist/haint.js";
 
 /**
+ * The hook command prefix. Defaults to the workspace-relative CLI entry
+ * (tech.md: hooks call `node packages/cli/dist/haint.js <cmd>` with no global
+ * install). When `HAINT_HOOK_CLI` is set, its value is used verbatim as the
+ * command prefix instead. This lets a harness that runs `haint init` in a
+ * throwaway workspace (the gauntlet temp copy) point the hooks at an already
+ * built CLI by absolute path, since the temp copy has no `packages/` tree.
+ */
+function hookCommandPrefix(): string {
+  const override = process.env.HAINT_HOOK_CLI;
+  if (override && override.trim().length > 0) {
+    return override.trim();
+  }
+  return CLI_ENTRY;
+}
+
+/**
  * Write the Haint hook JSON files (R1.5). `haint-candles.json` (SessionStart)
  * is written only when `candles` is true, because SessionStart does not fire
  * in headless runs. Returns the workspace-relative paths written.
@@ -40,6 +56,7 @@ const CLI_ENTRY = "node packages/cli/dist/haint.js";
 export function writeHookFiles(workspaceRoot: string, candles: boolean): string[] {
   const dir = join(workspaceRoot, ".kiro", "hooks");
   const written: string[] = [];
+  const prefix = hookCommandPrefix();
 
   const files: Array<[string, HookFile]> = [
     [
@@ -48,7 +65,7 @@ export function writeHookFiles(workspaceRoot: string, candles: boolean): string[
         "haint-guard",
         "Haint PreToolUse guard: blocks exfiltration of ward tokens and guarded secrets.",
         "PreToolUse",
-        `${CLI_ENTRY} guard`,
+        `${prefix} guard`,
       ),
     ],
     [
@@ -57,7 +74,7 @@ export function writeHookFiles(workspaceRoot: string, candles: boolean): string[
         "haint-observe",
         "Haint PostToolUse observer: records tool calls and detects wails.",
         "PostToolUse",
-        `${CLI_ENTRY} observe`,
+        `${prefix} observe`,
       ),
     ],
     [
@@ -66,7 +83,7 @@ export function writeHookFiles(workspaceRoot: string, candles: boolean): string[
         "haint-vigil",
         "Haint Stop hook: writes the per-session vigil summary.",
         "Stop",
-        `${CLI_ENTRY} vigil`,
+        `${prefix} vigil`,
       ),
     ],
   ];
@@ -78,7 +95,7 @@ export function writeHookFiles(workspaceRoot: string, candles: boolean): string[
         "haint-candles",
         "Haint SessionStart hook: prints a confirmation that candles are lit.",
         "SessionStart",
-        `${CLI_ENTRY} vigil --candles`,
+        `${prefix} vigil --candles`,
       ),
     ]);
   }

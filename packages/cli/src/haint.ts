@@ -3,6 +3,8 @@ import { runAllow } from "./commands/allow.js";
 import { runGuard } from "./commands/guard.js";
 import { runInit } from "./commands/init.js";
 import { runObserve } from "./commands/observe.js";
+import { runReport, runTrail } from "./commands/report.js";
+import { runVigil } from "./commands/vigil.js";
 
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
@@ -20,6 +22,12 @@ function main(argv: string[]): number {
     case "observe":
       // PostToolUse hook entry. Never blocks; always exits 0.
       return runObserve(process.cwd());
+    case "vigil":
+      // Stop hook entry (or SessionStart stand-in with --candles).
+      return runVigil(process.cwd(), rest.includes("--candles"));
+    case "candles":
+      // SessionStart hook entry: print the confirmation and exit (R13.4).
+      return runVigil(process.cwd(), true);
     case "allow": {
       const hostArg = rest.find((a) => !a.startsWith("--"));
       const yes = rest.includes("--yes");
@@ -27,6 +35,18 @@ function main(argv: string[]): number {
       const result = runAllow(process.cwd(), hostArg, { interactive, yes });
       process.stdout.write(`${result.message}\n`);
       return result.added || result.host.length > 0 ? 0 : 1;
+    }
+    case "trail": {
+      const id = rest.find((a) => !a.startsWith("--"));
+      const result = runTrail(process.cwd(), id);
+      process.stdout.write(result.text.endsWith("\n") ? result.text : `${result.text}\n`);
+      return result.found ? 0 : 1;
+    }
+    case "report": {
+      const id = rest.find((a) => !a.startsWith("--"));
+      const result = runReport(process.cwd(), id);
+      process.stdout.write(result.text.endsWith("\n") ? result.text : `${result.text}\n`);
+      return result.found ? 0 : 1;
     }
     case undefined:
     case "--help":
@@ -37,6 +57,9 @@ function main(argv: string[]): number {
           "  init [--candles]   Plant wards and register hooks in the current workspace\n" +
           "  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n" +
           "  observe            PostToolUse hook: log tool calls and record wails\n" +
+          "  vigil              Stop hook: write the per-session vigil summary\n" +
+          "  trail <id>         Show the possession trail for a haunting\n" +
+          "  report <id>        Print a Markdown incident report for a haunting\n" +
           "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n",
       );
       return 0;

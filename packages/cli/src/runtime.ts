@@ -80,7 +80,30 @@ export function loadSessionState(
       }
     }
   }
+  // Load the per-session guarded snapshot (HMAC + length) if one exists
+  // (R13.3). The snapshot carries no plaintext; it records which guarded
+  // variables were present at session start and their length.
+  const snapFile = join(haintDir(workspaceRoot), `session-${safeSessionId(sessionId)}.json`);
+  if (existsSync(snapFile)) {
+    try {
+      const snap = JSON.parse(readFileSync(snapFile, "utf8")) as {
+        vars?: Record<string, { hmac: string; length: number }>;
+      };
+      if (snap.vars) {
+        for (const [name, entry] of Object.entries(snap.vars)) {
+          state.guardedHmacs.set(name, { hmac: entry.hmac, length: entry.length });
+        }
+      }
+    } catch {
+      // A corrupt snapshot is ignored; the live file remains the primary source.
+    }
+  }
   return state;
+}
+
+/** Sanitise a session id to the file-safe form used for snapshot files. */
+function safeSessionId(sessionId: string): string {
+  return sessionId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
 }
 
 /**

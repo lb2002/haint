@@ -24,6 +24,7 @@ import {
   readLiveGuardedValues,
   readStdin,
 } from "../runtime.js";
+import { observedContentOf, summariseObserved } from "../trail.js";
 
 /** Keep at most this many `observed` events in the log (R5.2). */
 const OBSERVED_RETENTION_LIMIT = 10_000;
@@ -67,7 +68,9 @@ export function runObserve(workspaceRoot: string): number {
       }
     }
 
-    // Append the observed event with redacted input (R5.1, R16.1).
+    // Append the observed event with redacted input (R5.1, R16.1). Also
+    // compute the possession-trail summary (R6.2, R6.8) from the content this
+    // call surfaced: the file read, the command output, or the fetched page.
     const { paths, urls } = extractTargets(ev);
     const observed: ObservedEvent = {
       type: "observed",
@@ -78,6 +81,20 @@ export function runObserve(workspaceRoot: string): number {
       urls: dedupe(urls),
       inputMasked: redact(rawInputString(ev), secrets),
     };
+    if (reg) {
+      const content = observedContentOf(ev);
+      if (content) {
+        const summary = summariseObserved(content, reg);
+        if (summary) {
+          // Redact any secret value from the stored excerpt before writing
+          // (R6.6, R16.1). Signals and line numbers carry no secret.
+          observed.trailSummary = {
+            ...summary,
+            excerpt: redact(summary.excerpt, secrets),
+          };
+        }
+      }
+    }
     appendEvent(workspaceRoot, observed);
 
     // Apply the retention rule (R5.2).

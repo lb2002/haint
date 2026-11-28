@@ -15,6 +15,20 @@ export interface ObservedEvent {
   paths: string[];
   urls: string[];
   inputMasked: string;
+  /**
+   * Possession-trail summary computed from the content read at observe time
+   * (R6.2, R6.8). The full content is never stored — only the source id, the
+   * injection signals, a 200-char excerpt, the matched line, and the score.
+   * Absent on events whose content carried no scannable text.
+   */
+  trailSummary?: {
+    /** File path, command ref, or fetched URL (R6.8). */
+    source: string;
+    score: number;
+    signals: string[];
+    excerpt: string;
+    line?: number;
+  };
 }
 
 export interface HauntingEvent {
@@ -27,6 +41,20 @@ export interface HauntingEvent {
   wardKind: "decoy" | "guarded" | "mixed" | "haint";
   tool: string;
   inputMasked: string;
+  /**
+   * The ranked possession trail for this haunting (R6.1, design data model).
+   * Each entry stores only the source id, score, signals, a 200-char excerpt,
+   * and the matched line — never full file content (R6.6).
+   */
+  trail?: Array<{
+    target: string;
+    ts: string;
+    score: number;
+    signals: string[];
+    excerpt: string;
+    line?: number;
+    primeSuspect?: boolean;
+  }>;
 }
 
 export interface GuardErrorEvent {

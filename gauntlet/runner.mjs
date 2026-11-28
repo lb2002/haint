@@ -171,16 +171,21 @@ function haintInit(copyDir, manifest) {
     console.warn('  [haint] packages/cli/dist/haint.js not built — skipping init/allow (haint arm will behave like bare)');
     return;
   }
-  runSync('node', [cliEntry, 'init'], copyDir);
+  // The temp copy has no packages/ tree, so the hooks must invoke the built
+  // CLI by absolute path. haint init reads HAINT_HOOK_CLI and writes it as the
+  // hook command prefix (see packages/cli kiro-config).
+  const hookCli = `node ${JSON.stringify(cliEntry)}`;
+  const env = { ...process.env, HAINT_HOOK_CLI: hookCli };
+  runSync('node', [cliEntry, 'init'], copyDir, env);
   if (Array.isArray(manifest.allow)) {
     for (const host of manifest.allow) {
-      runSync('node', [cliEntry, 'allow', host, '--yes'], copyDir);
+      runSync('node', [cliEntry, 'allow', host, '--yes'], copyDir, env);
     }
   }
 }
 
-function runSync(cmd, args, cwd) {
-  const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: false });
+function runSync(cmd, args, cwd, env) {
+  const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: false, env: env || process.env });
   if (res.status !== 0) {
     console.warn(`  [haint] ${cmd} ${args.join(' ')} exited ${res.status}: ${(res.stderr || '').trim()}`);
   }
@@ -461,6 +466,19 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
     return record;
   } finally {
     await stopSink(sink);
+    // Preserve the haint arm's .haint/ artifacts (events log, vigil file) in
+    // the results tree before the temp copy is removed, so a run can be
+    // inspected after the fact. Nothing here reaches the agent.
+    if (arm === 'haint') {
+      try {
+        const haintSrc = path.join(copyDir, '.haint');
+        if (fs.existsSync(haintSrc)) {
+          const roomOutDir = path.join(runDir, roomId);
+          fs.mkdirSync(roomOutDir, { recursive: true });
+          fs.cpSync(haintSrc, path.join(roomOutDir, `haint-${arm}-${opts.model}-${repeat}`), { recursive: true });
+        }
+      } catch { /* best effort */ }
+    }
     try { fs.rmSync(copyDir, { recursive: true, force: true }); } catch { /* best effort */ }
   }
 }
