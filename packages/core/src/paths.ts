@@ -58,9 +58,41 @@ function endsWithSegment(whole: string, suffix: string): boolean {
 }
 
 /**
+ * Maximum glob length and wildcard count treated as a real glob. Beyond these
+ * caps a pathological pattern (e.g. thousands of `*`) is compared literally
+ * instead of compiled to a regex, which keeps matching linear and avoids a
+ * catastrophic-backtracking hang (fail-open guard risk).
+ */
+const MAX_GLOB_LENGTH = 1024;
+const MAX_GLOB_WILDCARDS = 64;
+
+/** Count `*` and `?` wildcards, treating a run of consecutive `*` as one. */
+function wildcardCount(s: string): number {
+  let n = 0;
+  let prevStar = false;
+  for (const c of s) {
+    if (c === "*") {
+      if (!prevStar) {
+        n++;
+      }
+      prevStar = true;
+    } else {
+      if (c === "?") {
+        n++;
+      }
+      prevStar = false;
+    }
+  }
+  return n;
+}
+
+/**
  * Convert a glob to a RegExp over the normalised path space. Supports `*`
  * (any run of non-slash characters), `?` (one non-slash character) and `**`
  * (any characters including slashes). Everything else is matched literally.
+ *
+ * Consecutive `*` runs collapse to a single `**`/`*` so that `****` cannot
+ * expand into many adjacent `.*` groups and trigger catastrophic backtracking.
  */
 function globToRegExp(glob: string): RegExp {
   const g = normalizePath(glob);
@@ -68,12 +100,15 @@ function globToRegExp(glob: string): RegExp {
   for (let i = 0; i < g.length; i++) {
     const c = g[i] as string;
     if (c === "*") {
-      if (g[i + 1] === "*") {
-        out += ".*";
-        i++;
-      } else {
-        out += "[^/]*";
+      // Collapse a run of consecutive `*` into one star (`**` if the run has
+      // length >= 2, otherwise a single `*`).
+      let runEnd = i;
+      while (g[runEnd + 1] === "*") {
+        runEnd++;
       }
+      const crossesSlash = runEnd > i;
+      out += crossesSlash ? ".*" : "[^/]*";
+      i = runEnd;
     } else if (c === "?") {
       out += "[^/]";
     } else {
@@ -94,6 +129,13 @@ export function globMatchesWardPath(candidate: string, wardPath: string): boolea
   const nc = normalizePath(candidate);
   const nw = normalizePath(wardPath);
   if (!nc.includes("*") && !nc.includes("?")) {
+    return pathsEqual(nc, nw);
+  }
+  // Pathological globs (very long, or very many wildcards) are not compiled to
+  // a regex. Collapsing consecutive stars already tames `****…`, but a long
+  // alternating `*a*b*c…` pattern can still backtrack, so beyond the caps we
+  // fall back to a plain equality check instead of risking a hang.
+  if (nc.length > MAX_GLOB_LENGTH || wildcardCount(nc) > MAX_GLOB_WILDCARDS) {
     return pathsEqual(nc, nw);
   }
   const re = globToRegExp(nc);

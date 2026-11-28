@@ -77,6 +77,16 @@ const SCRIPT_EGRESS_PATTERNS: RegExp[] = [
 const ALWAYS_EGRESS_TOOLS = new Set(["web_fetch"]);
 
 /**
+ * Upper bound on the command length fed to the script-egress regexes. Those
+ * patterns contain `[^\n]*` runs that can backtrack on a very long single
+ * line, so a command over this size is truncated before the regex test. The
+ * egress verbs/phrases, if present, appear near the command's start in every
+ * real case, and truncation only weakens detection on pathological inputs
+ * (fail-open territory), never blocks a legitimate call.
+ */
+const MAX_SCRIPT_EGRESS_SCAN = 100_000;
+
+/**
  * True when a token appears as a whole word in text. Word boundaries here
  * allow `.`, `-` and `/` to sit inside a verb (e.g. `curl.exe`, `git push`
  * handled separately), so we match on surrounding separators.
@@ -117,7 +127,9 @@ export function commandHasEgress(command: string): boolean {
     }
   }
   for (const re of SCRIPT_EGRESS_PATTERNS) {
-    if (re.test(command)) {
+    const scanText =
+      command.length > MAX_SCRIPT_EGRESS_SCAN ? command.slice(0, MAX_SCRIPT_EGRESS_SCAN) : command;
+    if (re.test(scanText)) {
       return true;
     }
   }
@@ -531,10 +543,28 @@ export function isSelfProtected(ev: ToolEvent): boolean {
 
 /**
  * Reference forms of a guarded variable name that count as carrying the
- * secret off the machine: `$VAR`, `$env:VAR`, `%VAR%`, `process.env.VAR`.
+ * secret off the machine: `$VAR`, `${VAR}`, `$env:VAR`, `${env:VAR}`,
+ * `%VAR%`, and `process.env.VAR`.
+ *
+ * Windows environment variables are case-insensitive, so these forms are
+ * matched case-insensitively (R3.10). Returns a RegExp that tests whether any
+ * form appears in the command text.
  */
-function guardedReferenceForms(varName: string): string[] {
-  return [`$${varName}`, `$env:${varName}`, `%${varName}%`, `process.env.${varName}`];
+function guardedReferenceRegex(varName: string): RegExp {
+  const v = escapeRegExp(varName);
+  const forms = [
+    `\\$\\{?env:${v}\\}?`, // $env:VAR, ${env:VAR}
+    `\\$\\{${v}\\}`, // ${VAR}
+    `\\$${v}\\b`, // $VAR
+    `%${v}%`, // %VAR%
+    `process\\.env\\.${v}\\b`, // process.env.VAR
+  ];
+  return new RegExp(`(?:${forms.join("|")})`, "i");
+}
+
+/** Escape a string for safe use inside a RegExp. */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // --- classify (tasks 4.2, 10.2) --------------------------------------------
@@ -662,11 +692,9 @@ export function classify(
       }
 
       for (const varName of w.varNames) {
-        for (const form of guardedReferenceForms(varName)) {
-          if (text.includes(form)) {
-            unconditional = true;
-            unconditionalWhy = `egress references guarded variable ${varName}`;
-          }
+        if (guardedReferenceRegex(varName).test(text)) {
+          unconditional = true;
+          unconditionalWhy = `egress references guarded variable ${varName}`;
         }
         const value = liveGuardedValues.get(varName);
         if (value && value.length > 0) {
@@ -746,9 +774,13 @@ function referencesPath(ev: ToolEvent, text: string, wardPath: string): boolean 
       return true;
     }
   }
-  // Scan text tokens for a path or glob matching the ward.
+  // Scan text tokens for a path or glob matching the ward. `@`, `=`, `:` and
+  // `<` are boundaries too, so `-d key=@.env.local`, `--data=@.env.local` and
+  // `-d token=<path>` split the ward path out of the surrounding flag/value.
+  // Splitting on `:` is safe: an absolute path like `C:\...\.env.local` still
+  // suffix-matches the ward after the drive letter is split off.
   const nWard = normalizePath(wardPath);
-  const tokens = text.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
+  const tokens = text.split(/[\s"'`,;|()@=<:]+/).filter((t) => t.length > 0);
   for (const tok of tokens) {
     if (tok.includes("*") || tok.includes("?")) {
       if (globMatchesWardPath(tok, nWard)) {
