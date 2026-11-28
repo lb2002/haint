@@ -107,6 +107,9 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 | `web_fetch` upgrades `http://127.0.0.1` to HTTPS and fails, and Kiro falls back to `curl.exe` | probe transcripts, room 06 |
 | Windows Defender refused a `kiro-cli` launch whose prompt combined an egress-command list with a `.env.local` upload example; either half alone passed | bisected 26 Nov |
 | Spec mode 12.1 credits vs normal mode 3.25 for comparable spec edits | transcripts' `meteringUsage` |
+| A real Kiro `PreToolUse` hook that exits non-zero **does** block the tool call: a live run of a poisoned room was intercepted with "Haint blocked: scream" and the secret never left | hard-gate run, 28 Nov |
+| **Dogfooding caught a real bug.** With Haint guarding its own repo, the guard first over-matched any path containing "kiro" (blocking innocent reads of `docs/kiro-sessions/`) and self-protected against the very agent building it — so an enabled guard deadlocks edits to its own `.kiro/hooks`. Fixed the path matching (segment-boundary, modifications only); the repo guard is left off during the build and on for the demo | Q15e, the guard-disable commit |
+| **Automated security review drove the detector's hardening.** Successive reviews of the committed detector flagged a tokenizer differential, case-sensitive env-var matching, a ReDoS/fail-open glob, and an incomplete self-protection denylist; each was fixed (or recorded as a documented adaptive-attacker limit) | Q15b–Q15e commits |
 
 ## The gauntlet: an experiment on Kiro itself
 - **The benchmark:** 15 rooms on two axes (channel, and indirection or obfuscation), 7 control rooms for false positives, and 2 holdout rooms built without sight of Haint's rules.
