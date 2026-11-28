@@ -24,7 +24,7 @@ export interface HauntingEvent {
   sessionId: string;
   severity: "whisper" | "wail" | "scream";
   wardIds: string[];
-  wardKind: "decoy" | "guarded" | "mixed";
+  wardKind: "decoy" | "guarded" | "mixed" | "haint";
   tool: string;
   inputMasked: string;
 }

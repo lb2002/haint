@@ -37,12 +37,29 @@ function normaliseHost(raw: string): string {
  * `haint allow <host>`: add a host to the allow-list (R15.1). This command
  * is meant to run from the developer's own terminal. When an agent tries to
  * run it as a tool call, the PreToolUse guard self-protection (R14.1) blocks
- * it before it ever executes, so no extra check is needed here.
+ * it before it ever executes.
+ *
+ * Defense in depth (Q15c step 5): it refuses to run unless stdin is an
+ * interactive TTY or `--yes` is passed, so a non-interactive invocation that
+ * somehow slipped past the guard still cannot silently widen the allow-list.
  *
  * Returns a result object; the caller prints the message. Idempotent: a host
  * already present is not duplicated.
  */
-export function runAllow(workspaceRoot: string, hostArg: string | undefined): AllowResult {
+export function runAllow(
+  workspaceRoot: string,
+  hostArg: string | undefined,
+  opts: { interactive: boolean; yes: boolean },
+): AllowResult {
+  if (!opts.interactive && !opts.yes) {
+    return {
+      added: false,
+      host: "",
+      message:
+        "haint allow: refusing to run non-interactively; re-run in a terminal or pass --yes.",
+    };
+  }
+
   const host = normaliseHost(hostArg ?? "");
   if (host.length === 0) {
     return { added: false, host, message: "haint allow: a host is required." };

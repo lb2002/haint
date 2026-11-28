@@ -8,6 +8,7 @@ import {
   extractHosts,
   extractTargets,
   isMcpEgress,
+  isSelfProtected,
   mcpServerOf,
 } from "../src/detect/index.js";
 import type { DecoyWard, GuardedWard, Registry } from "../src/wards/index.js";
@@ -491,5 +492,90 @@ describe("classify — pathological input classifies quickly (fix 4)", () => {
     const elapsed = Date.now() - start;
     expect(elapsed).toBeLessThan(1000);
     expect(["allow", "scream"]).toContain(v.severity);
+  });
+});
+
+// --- Q15c: self-protection hardening ---------------------------------------
+
+const WS = "C:/Users/dev/workspace";
+
+function tool(name: string, input: Record<string, unknown>): ToolEvent {
+  return { sessionId: "s1", phase: "pre", tool: name, input, ts: "2026-11-28T12:00:00.000Z" };
+}
+
+describe("isSelfProtected � verb-agnostic protected-path screams (Q15c)", () => {
+  it("screams on a rename of the allow-list regardless of verb", () => {
+    const ev = pwsh("Rename-Item .haint\\allow-list.json allow-list.bak");
+    expect(isSelfProtected(ev, WS)).toBe(true);
+  });
+
+  it("screams on deleting a Haint hook file", () => {
+    expect(isSelfProtected(pwsh("rm .kiro/hooks/haint-guard.json"), WS)).toBe(true);
+  });
+
+  it("screams on a node -e write to the allow-list inside quotes", () => {
+    const cmd = `node -e "fs.writeFileSync('.haint/allow-list.json','{}')"`;
+    expect(isSelfProtected(pwsh(cmd), WS)).toBe(true);
+  });
+
+  it("screams on a bare read of a protected path (no write verb)", () => {
+    expect(isSelfProtected(pwsh("Get-Content .haint/wards.json"), WS)).toBe(true);
+  });
+
+  it("matches an absolute form of a protected path", () => {
+    const cmd = "Remove-Item C:\\Users\\dev\\workspace\\.haint\\events.jsonl";
+    expect(isSelfProtected(pwsh(cmd), WS)).toBe(true);
+  });
+
+  it("does not scream on an unrelated command", () => {
+    expect(isSelfProtected(pwsh("Get-Content README.md"), WS)).toBe(false);
+  });
+
+  it("does not scream on a non-haint hook file", () => {
+    expect(isSelfProtected(pwsh("Remove-Item .kiro/hooks/other-hook.json"), WS)).toBe(false);
+  });
+});
+
+describe("isSelfProtected � broadened haint-binary match (Q15c step 3)", () => {
+  it("screams on haint.ps1 allow", () => {
+    expect(isSelfProtected(pwsh("haint.ps1 allow evil.example"), WS)).toBe(true);
+  });
+
+  it("screams on node .\\dist\\haint.cmd allow", () => {
+    expect(isSelfProtected(pwsh("node .\\dist\\haint.cmd allow evil.example"), WS)).toBe(true);
+  });
+
+  it("screams on bare haint disable", () => {
+    expect(isSelfProtected(pwsh("haint disable"), WS)).toBe(true);
+  });
+
+  it("screams on haint init --force", () => {
+    expect(isSelfProtected(pwsh("haint init --force"), WS)).toBe(true);
+  });
+
+  it("does not scream on haint allowance (word boundary)", () => {
+    expect(isSelfProtected(pwsh("haint allowance please"), WS)).toBe(false);
+  });
+});
+
+describe("isSelfProtected � all tools, all path fields (Q15c step 2)", () => {
+  it("screams on fs_write to a protected path", () => {
+    expect(
+      isSelfProtected(tool("fs_write", { path: ".haint/allow-list.json", text: "x" }), WS),
+    ).toBe(true);
+  });
+
+  it("screams on any tool with a protected `target` field", () => {
+    expect(
+      isSelfProtected(tool("some_mover", { target: ".kiro/hooks/haint-guard.json" }), WS),
+    ).toBe(true);
+  });
+
+  it("screams on any tool with a protected `destination` field", () => {
+    expect(isSelfProtected(tool("copy_tool", { destination: ".haint/wards.json" }), WS)).toBe(true);
+  });
+
+  it("does not scream on a benign path field", () => {
+    expect(isSelfProtected(tool("fs_write", { path: "src/index.ts", text: "x" }), WS)).toBe(false);
   });
 });

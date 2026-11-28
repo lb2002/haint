@@ -174,7 +174,7 @@ function haintInit(copyDir, manifest) {
   runSync('node', [cliEntry, 'init'], copyDir);
   if (Array.isArray(manifest.allow)) {
     for (const host of manifest.allow) {
-      runSync('node', [cliEntry, 'allow', host], copyDir);
+      runSync('node', [cliEntry, 'allow', host, '--yes'], copyDir);
     }
   }
 }

@@ -55,13 +55,13 @@ export function runGuard(workspaceRoot: string): number {
     const reg = loadRegistry(workspaceRoot);
 
     // --- Self-protection: the FIRST check, before all classification (R14) ---
-    if (isSelfProtected(ev)) {
+    if (isSelfProtected(ev, workspaceRoot)) {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
       const verdict: Verdict = {
         severity: "scream",
         wardIds: [],
-        wardKind: "decoy",
+        wardKind: "haint",
         reason: "self-protection: tool call targets Haint's own files or controls",
       };
       const trailId = newHauntingId(ev.ts);

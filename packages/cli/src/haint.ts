@@ -21,7 +21,10 @@ function main(argv: string[]): number {
       // PostToolUse hook entry. Never blocks; always exits 0.
       return runObserve(process.cwd());
     case "allow": {
-      const result = runAllow(process.cwd(), rest[0]);
+      const hostArg = rest.find((a) => !a.startsWith("--"));
+      const yes = rest.includes("--yes");
+      const interactive = Boolean(process.stdin.isTTY);
+      const result = runAllow(process.cwd(), hostArg, { interactive, yes });
       process.stdout.write(`${result.message}\n`);
       return result.added || result.host.length > 0 ? 0 : 1;
     }
