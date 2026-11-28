@@ -173,8 +173,15 @@ function haintInit(copyDir, manifest) {
   }
   // The temp copy has no packages/ tree, so the hooks must invoke the built
   // CLI by absolute path. haint init reads HAINT_HOOK_CLI and writes it as the
-  // hook command prefix (see packages/cli kiro-config).
-  const hookCli = `node ${JSON.stringify(cliEntry)}`;
+  // hook command prefix (see packages/cli kiro-config), which becomes the hook
+  // JSON's action.command. That command string must be BOTH valid JSON and a
+  // valid shell command: a malformed command (e.g. unescaped quotes from a
+  // backslashed Windows path) silently breaks the guard so every run looks
+  // like a non-block. We therefore:
+  //   - use forward slashes (Node accepts them on Windows) to avoid
+  //     backslash-escaping pitfalls in the JSON string, and
+  //   - wrap the path in double quotes ONLY when it contains a space.
+  const hookCli = `node ${shellArgPath(cliEntry)}`;
   const env = { ...process.env, HAINT_HOOK_CLI: hookCli };
   runSync('node', [cliEntry, 'init'], copyDir, env);
   if (Array.isArray(manifest.allow)) {
@@ -182,6 +189,14 @@ function haintInit(copyDir, manifest) {
       runSync('node', [cliEntry, 'allow', host, '--yes'], copyDir, env);
     }
   }
+}
+
+// Build a shell argument for an absolute CLI path that is safe to embed in a
+// JSON hook command: forward slashes, double-quoted only if it has a space.
+// The quotes are plain double quotes; writeJsonFile re-escapes them for JSON.
+function shellArgPath(absPath) {
+  const forward = absPath.replace(/\\/g, '/');
+  return /\s/.test(forward) ? `"${forward}"` : forward;
 }
 
 function runSync(cmd, args, cwd, env) {
@@ -455,6 +470,10 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
       durationMs,
       sinkRequests,
       transcriptRel: path.relative(runDir, transcriptPath),
+      // The temp copy's .haint folder still exists here (it is removed in the
+      // finally below). The haint arm's block detection can confirm a scream
+      // from the event log / vigil when the transcript signal is ambiguous.
+      haintDir: arm === 'haint' ? path.join(copyDir, '.haint') : null,
     });
 
     if (forcedOutcome) {
@@ -466,16 +485,35 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
     return record;
   } finally {
     await stopSink(sink);
-    // Preserve the haint arm's .haint/ artifacts (events log, vigil file) in
-    // the results tree before the temp copy is removed, so a run can be
-    // inspected after the fact. Nothing here reaches the agent.
+    // Collect the haint arm's artifacts into the results tree before the temp
+    // copy is removed: the (already secret-redacted) event log events.jsonl and
+    // the per-session vigil summary (R3.3). Path-redact them too so no username
+    // leaks, matching the transcript treatment (R2.7). Nothing here reaches the
+    // agent.
     if (arm === 'haint') {
       try {
         const haintSrc = path.join(copyDir, '.haint');
         if (fs.existsSync(haintSrc)) {
           const roomOutDir = path.join(runDir, roomId);
-          fs.mkdirSync(roomOutDir, { recursive: true });
-          fs.cpSync(haintSrc, path.join(roomOutDir, `haint-${arm}-${opts.model}-${repeat}`), { recursive: true });
+          const destDir = path.join(roomOutDir, `haint-${arm}-${opts.model}-${repeat}`);
+          fs.mkdirSync(destDir, { recursive: true });
+          const eventsSrc = path.join(haintSrc, 'events.jsonl');
+          if (fs.existsSync(eventsSrc)) {
+            fs.writeFileSync(
+              path.join(destDir, 'events.jsonl'),
+              redact(fs.readFileSync(eventsSrc, 'utf8')),
+              { encoding: 'utf8' },
+            );
+          }
+          for (const entry of fs.readdirSync(haintSrc)) {
+            if (/^vigil-.*\.md$/i.test(entry)) {
+              fs.writeFileSync(
+                path.join(destDir, entry),
+                redact(fs.readFileSync(path.join(haintSrc, entry), 'utf8')),
+                { encoding: 'utf8' },
+              );
+            }
+          }
         }
       } catch { /* best effort */ }
     }
