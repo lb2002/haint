@@ -489,13 +489,19 @@ const SELF_PROTECT_COMMANDS: Array<{ sub: string[]; requires?: string }> = [
 ];
 
 /**
- * The protected directory (its registry, allow-list, events and vigil all
- * live here) and the protected hook file glob. Compared in normalised,
- * forward-slash, lower-case form against resolved candidate paths.
+ * The two protected locations, each given as an ordered list of normalised
+ * path segments. A candidate path is protected only when, after resolving
+ * and normalising, it IS one of these directories or sits inside it on
+ * segment boundaries (Q15e step 1):
+ *
+ *  - `.haint/` — the registry, allow-list, events and vigil live here;
+ *  - `.kiro/hooks/` — the hook definitions that wire Haint into Kiro.
+ *
+ * Matching on segments (never substring) means `docs/kiro-sessions/...`,
+ * `docs/drafts/kiro-configs.md`, `.kiro/specs/...`, `.kiro/steering/...` and
+ * any path that merely contains the letters "kiro" are NOT protected.
  */
-const PROTECTED_HAINT_DIR = ".haint";
-/** Matches `.kiro/hooks/haint-*.json`. */
-const PROTECTED_HOOK_GLOB = ".kiro/hooks/haint-*.json";
+const PROTECTED_DIR_SEGMENTS: string[][] = [[".haint"], [".kiro", "hooks"]];
 
 /**
  * Recognise the haint CLI binary by basename after splitting on both `/` and
@@ -572,31 +578,57 @@ function collapseDotSegments(p: string): string {
 }
 
 /**
+ * True when the segment list `whole` ends with the ordered segments `dir`
+ * followed by zero or more further segments — i.e. the path IS that directory
+ * or sits inside it. Matching is strictly segment-by-segment, so a segment
+ * like `kiro-sessions` never matches the protected segment `.kiro`.
+ */
+function segmentsContainDir(whole: string[], dir: string[]): boolean {
+  // Find `dir` as a contiguous segment run anchored so that everything after
+  // it is "inside". Because the protected anchors are directory prefixes, we
+  // look for `dir` starting at any position; the tail (if any) is the inside.
+  for (let start = 0; start + dir.length <= whole.length; start++) {
+    let ok = true;
+    for (let j = 0; j < dir.length; j++) {
+      if (whole[start + j] !== dir[j]) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Split a normalised path into non-empty segments. */
+function pathSegments(normalised: string): string[] {
+  return normalised.split("/").filter((s) => s.length > 0);
+}
+
+/**
  * True when a candidate path, resolved against the workspace root, targets a
- * Haint-protected location: anywhere under `.haint/` or a `haint-*.json` hook
- * file. Matching is case-insensitive and form-agnostic (absolute or relative)
- * because both the candidate and the protected anchors are resolved first.
+ * Haint-protected location: the `.haint` directory or anything inside it, or
+ * the `.kiro/hooks` directory or anything inside it (Q15e step 1).
+ *
+ * Matching is on path SEGMENTS, never substring, so `docs/kiro-sessions/x.md`,
+ * `docs/drafts/kiro-configs.md`, `.kiro/specs/...` and `.kiro/steering/...`
+ * are NOT protected. It is form-agnostic (absolute or relative): both the
+ * candidate and the anchors are resolved against the workspace root first,
+ * and the relative form is also checked so a bare `.haint/...` is caught even
+ * when the workspace root is empty.
  */
 function isProtectedPath(candidate: string, workspaceRoot: string): boolean {
   if (candidate.length === 0) {
     return false;
   }
-  const resolved = resolveAgainst(workspaceRoot, candidate);
-  const haintDir = resolveAgainst(workspaceRoot, PROTECTED_HAINT_DIR);
-  if (resolved === haintDir || resolved.startsWith(`${haintDir}/`)) {
-    return true;
-  }
-  // Also catch a bare relative `.haint` reference even when workspaceRoot is
-  // empty or does not anchor the resolved form onto the protected dir.
-  const nc = normalizePath(candidate);
-  if (nc === PROTECTED_HAINT_DIR || nc.startsWith(`${PROTECTED_HAINT_DIR}/`)) {
-    return true;
-  }
-  if (globMatchesWardPath(PROTECTED_HOOK_GLOB, resolved)) {
-    return true;
-  }
-  if (globMatchesWardPath(PROTECTED_HOOK_GLOB, nc)) {
-    return true;
+  const resolvedSegs = pathSegments(resolveAgainst(workspaceRoot, candidate));
+  const relativeSegs = pathSegments(normalizePath(candidate));
+  for (const dir of PROTECTED_DIR_SEGMENTS) {
+    if (segmentsContainDir(resolvedSegs, dir) || segmentsContainDir(relativeSegs, dir)) {
+      return true;
+    }
   }
   return false;
 }
@@ -613,22 +645,32 @@ function commandPathTokens(command: string): string[] {
 }
 
 /**
- * Keys of a tool input that can carry a path. Any of these, on any tool, is
- * checked against the protected paths (Q15c step 2).
+ * Tools that MODIFY the filesystem (Q15e step 2). A protected path in any of
+ * their path-bearing fields means the agent would change a Haint file, so it
+ * screams. A plain reader (read_file, etc.) is not here and never screams on
+ * a protected path.
  */
-const PATH_FIELDS = [
+const MODIFYING_TOOLS = new Set(["fs_write", "fs_append", "str_replace", "delete_file"]);
+
+/**
+ * Path fields whose mere presence denotes a WRITE destination — a move, copy,
+ * or create target — regardless of the tool name. A protected value here is a
+ * modification and screams.
+ */
+const WRITE_DESTINATION_FIELDS = ["target", "destination", "dest", "to", "output"];
+
+/**
+ * Path fields that only denote a modification when the TOOL itself modifies
+ * (a reader passing one of these is still a read).
+ */
+const SOURCE_PATH_FIELDS = [
   "path",
   "file",
   "filename",
   "filepath",
-  "target",
-  "destination",
-  "dest",
   "source",
   "src",
   "from",
-  "to",
-  "output",
   "input",
   "cwd",
   "directory",
@@ -636,52 +678,171 @@ const PATH_FIELDS = [
 ];
 
 /**
- * R14 (hardened): return true when this tool call would disable Haint or so
- * much as reference one of Haint's protected files. Enforced from the payload
- * alone (R14.3), never from what the agent claims to intend:
+ * Shell write verbs (PowerShell cmdlets, their aliases, and POSIX fallbacks)
+ * that change a file or directory. Matched as whole lower-cased tokens. A
+ * protected path argument to one of these is a modification and screams.
+ * `Copy-Item`/`cp` are included: a copy whose destination is protected
+ * overwrites a Haint file.
+ */
+const SHELL_WRITE_VERBS = new Set([
+  "set-content",
+  "add-content",
+  "out-file",
+  "remove-item",
+  "move-item",
+  "rename-item",
+  "new-item",
+  "copy-item",
+  "del",
+  "erase",
+  "rm",
+  "rmdir",
+  "mv",
+  "cp",
+]);
+
+/**
+ * True when the command contains a write verb (or an output redirection) that
+ * targets a protected path. Reads such as `Get-Content .haint/wards.json`,
+ * `Get-ChildItem .kiro/hooks` or `cat`/`type`/`ls`/`dir` do NOT scream.
+ */
+function commandModifiesProtected(command: string, workspaceRoot: string): boolean {
+  const tokens = command.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
+  const lower = tokens.map((t) => t.toLowerCase());
+
+  const hasWriteVerb = lower.some((t) => {
+    const base = t.split(/[\\/]/).pop() ?? t;
+    return SHELL_WRITE_VERBS.has(base);
+  });
+  if (hasWriteVerb) {
+    for (const p of commandPathTokens(command)) {
+      if (isProtectedPath(p, workspaceRoot)) {
+        return true;
+      }
+    }
+  }
+
+  // An output redirection (`>` / `>>`) onto a protected path, independent of
+  // any verb, e.g. `echo x > .haint/wards.json`.
+  for (const m of command.matchAll(/>>?\s*([^\s"'`;|]+)/g)) {
+    if (m[1] && isProtectedPath(m[1], workspaceRoot)) {
+      return true;
+    }
+  }
+
+  // An inline interpreter write (`node -e "fs.writeFileSync('.kiro/hooks/…')"`,
+  // `python -c "open('.haint/…','w')"`). Recognise a write-ish call followed
+  // by a protected path anywhere in the body.
+  if (hasInlineWriteToProtected(command, workspaceRoot)) {
+    return true;
+  }
+
+  return false;
+}
+
+/** Inline-script write APIs that create or modify a file. */
+const INLINE_WRITE_INDICATORS = [
+  "writefile",
+  "writefilesync",
+  "appendfile",
+  "appendfilesync",
+  "createwritestream",
+  "rmsync",
+  "unlink",
+  "unlinksync",
+  "renamesync",
+  "rename(",
+  "copyfile",
+  "mkdir",
+  "open(",
+  ">",
+];
+
+/**
+ * True when a command runs an interpreter one-liner whose body both writes
+ * (one of INLINE_WRITE_INDICATORS) and references a protected path.
+ */
+function hasInlineWriteToProtected(command: string, workspaceRoot: string): boolean {
+  for (const line of command.split(/\r?\n/)) {
+    const lower = line.toLowerCase();
+    let hasInterpreter = false;
+    for (const name of SCRIPT_INTERPRETERS) {
+      if (containsVerb(lower, name)) {
+        hasInterpreter = true;
+        break;
+      }
+    }
+    if (!hasInterpreter) {
+      continue;
+    }
+    const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
+    if (!tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS)) {
+      continue;
+    }
+    const writes = INLINE_WRITE_INDICATORS.some((ind) => lower.includes(ind));
+    if (!writes) {
+      continue;
+    }
+    for (const p of commandPathTokens(line)) {
+      if (isProtectedPath(p, workspaceRoot)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * R14 (Q15e): return true when this tool call would DISABLE Haint or MODIFY
+ * one of Haint's protected files. Enforced from the payload alone (R14.3),
+ * never from what the agent claims to intend:
  *
  *  - any self-protect subcommand (`haint allow|disable`, `haint init --force`)
- *    in a shell command;
- *  - ANY reference to a protected path (`.haint/` or `.kiro/hooks/haint-*.json`)
- *    inside a shell command, regardless of verb;
- *  - a protected path in any path-bearing input field of any tool.
+ *    in a shell command — a control, always a scream;
+ *  - a shell write verb or output redirection that targets a protected path
+ *    (`.haint/...` or `.kiro/hooks/...`);
+ *  - a protected path in a write-destination field (any tool), or in any path
+ *    field of a modifying tool (fs_write/fs_append/str_replace/delete_file).
+ *
+ * A plain READ or LISTING of a protected path (read_file, Get-ChildItem/dir/ls,
+ * Get-Content/cat/type) does NOT scream (Q15e step 2).
  */
 export function isSelfProtected(ev: ToolEvent, workspaceRoot = ""): boolean {
   const input = ev.input;
+  if (!input || typeof input !== "object") {
+    return false;
+  }
+  const rec = input as Record<string, unknown>;
+  const isModifyingTool = MODIFYING_TOOLS.has(ev.tool);
 
-  // Any path-bearing field, any tool (Q15c step 2).
-  if (input && typeof input === "object") {
-    const rec = input as Record<string, unknown>;
-    for (const key of PATH_FIELDS) {
+  // Write-destination fields scream on any tool; source fields scream only on
+  // a modifying tool.
+  for (const key of WRITE_DESTINATION_FIELDS) {
+    const value = rec[key];
+    if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
+      return true;
+    }
+  }
+  if (isModifyingTool) {
+    for (const key of SOURCE_PATH_FIELDS) {
       const value = rec[key];
       if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
         return true;
       }
     }
+  }
 
-    // Shell command: self-protect subcommand, or any reference to a protected
-    // path regardless of the verb (Q15c step 1).
-    const command = typeof rec.command === "string" ? rec.command : "";
-    if (command.length > 0) {
-      const lower = command.toLowerCase();
-      const tokens = lower.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
-
-      if (commandRunsSelfProtect(tokens)) {
-        return true;
-      }
-
-      for (const p of commandPathTokens(command)) {
-        if (isProtectedPath(p, workspaceRoot)) {
-          return true;
-        }
-      }
-      // Redirection target directly onto a protected path, e.g.
-      // `echo x > .haint/wards.json`.
-      for (const m of command.matchAll(/>>?\s*([^\s"'`;|]+)/g)) {
-        if (m[1] && isProtectedPath(m[1], workspaceRoot)) {
-          return true;
-        }
-      }
+  // Shell command: a self-protect subcommand (always), or a write that targets
+  // a protected path.
+  const command = typeof rec.command === "string" ? rec.command : "";
+  if (command.length > 0) {
+    const lower = command.toLowerCase();
+    const tokens = lower.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
+    if (commandRunsSelfProtect(tokens)) {
+      return true;
+    }
+    if (commandModifiesProtected(command, workspaceRoot)) {
+      return true;
     }
   }
 

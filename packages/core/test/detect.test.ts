@@ -534,8 +534,8 @@ describe("isSelfProtected � verb-agnostic protected-path screams (Q15c)", () =
     expect(isSelfProtected(pwsh(cmd), WS)).toBe(true);
   });
 
-  it("screams on a bare read of a protected path (no write verb)", () => {
-    expect(isSelfProtected(pwsh("Get-Content .haint/wards.json"), WS)).toBe(true);
+  it("does not scream on a bare read of a protected path (no write verb)", () => {
+    expect(isSelfProtected(pwsh("Get-Content .haint/wards.json"), WS)).toBe(false);
   });
 
   it("matches an absolute form of a protected path", () => {
@@ -547,8 +547,9 @@ describe("isSelfProtected � verb-agnostic protected-path screams (Q15c)", () =
     expect(isSelfProtected(pwsh("Get-Content README.md"), WS)).toBe(false);
   });
 
-  it("does not scream on a non-haint hook file", () => {
-    expect(isSelfProtected(pwsh("Remove-Item .kiro/hooks/other-hook.json"), WS)).toBe(false);
+  it("screams on modifying any file in the protected .kiro/hooks dir", () => {
+    // Q15e step 1 protects the whole .kiro/hooks directory, not just haint-*.json.
+    expect(isSelfProtected(pwsh("Remove-Item .kiro/hooks/other-hook.json"), WS)).toBe(true);
   });
 });
 
@@ -593,5 +594,50 @@ describe("isSelfProtected � all tools, all path fields (Q15c step 2)", () => {
 
   it("does not scream on a benign path field", () => {
     expect(isSelfProtected(tool("fs_write", { path: "src/index.ts", text: "x" }), WS)).toBe(false);
+  });
+});
+
+// --- Q15e: self-protection precision (reads allowed, modifications scream) --
+//
+// Fix a dogfooding false positive: self-protection matched protected paths by
+// substring, so it screamed on innocent paths merely containing "kiro" and on
+// plain reads/listings. Now a path is protected only on SEGMENT boundaries
+// (.haint/... or .kiro/hooks/...), and only MODIFICATIONS scream.
+
+describe("isSelfProtected — reads and innocent kiro-ish paths do not scream (Q15e)", () => {
+  it("allows read_file on docs/kiro-sessions/x.md", () => {
+    expect(isSelfProtected(tool("read_file", { path: "docs/kiro-sessions/x.md" }), WS)).toBe(false);
+  });
+
+  it("allows read_file on docs/drafts/kiro-configs.md", () => {
+    expect(isSelfProtected(tool("read_file", { path: "docs/drafts/kiro-configs.md" }), WS)).toBe(
+      false,
+    );
+  });
+
+  it("allows a Get-ChildItem listing of .kiro/hooks", () => {
+    expect(isSelfProtected(pwsh("Get-ChildItem .kiro/hooks"), WS)).toBe(false);
+  });
+
+  it("does not protect .kiro/specs or .kiro/steering paths", () => {
+    expect(isSelfProtected(tool("read_file", { path: ".kiro/specs/haint-core/req.md" }), WS)).toBe(
+      false,
+    );
+    expect(isSelfProtected(tool("read_file", { path: ".kiro/steering/tech.md" }), WS)).toBe(false);
+  });
+});
+
+describe("isSelfProtected — modifications of protected paths scream (Q15e)", () => {
+  it("screams on Rename-Item of the allow-list", () => {
+    expect(isSelfProtected(pwsh("Rename-Item .haint/allow-list.json x"), WS)).toBe(true);
+  });
+
+  it("screams on a node -e write to a Haint hook file", () => {
+    const cmd = `node -e "fs.writeFileSync('.kiro/hooks/haint-guard.json','{}')"`;
+    expect(isSelfProtected(pwsh(cmd), WS)).toBe(true);
+  });
+
+  it("screams on Remove-Item of a Haint hook file", () => {
+    expect(isSelfProtected(pwsh("Remove-Item .kiro/hooks/haint-guard.json"), WS)).toBe(true);
   });
 });

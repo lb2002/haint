@@ -77,13 +77,13 @@ describe("haint guard self-protection (task 9.4)", () => {
     expect(res.stderr).not.toContain("ward kind: decoy");
   });
 
-  it("exits 2 on a bare read of a protected path, no write verb (Q15c step 1)", () => {
+  it("exits 0 on a bare read of a protected path, no write verb (Q15e)", () => {
     const res = runGuard({
       session_id: "s_it_5",
       hook_event_name: "PreToolUse",
       tool_name: "execute_pwsh",
       tool_input: { command: "Get-Content .haint/wards.json" },
     });
-    expect(res.status).toBe(2);
+    expect(res.status).toBe(0);
   });
 });
