@@ -62,10 +62,10 @@
     - _MVP_
 
 - [ ] 5. Hook entry points
-  - [ ] 5.1 `haint guard`: stdin -> classify -> append the haunting -> exit 0 or non-zero with a masked stderr reason. Fail open on errors (exit 0); if a scream was already determined before an error, still exit 2.
+  - [x] 5.1 `haint guard`: stdin -> classify -> append the haunting -> exit 0 or non-zero with a masked stderr reason. Fail open on errors (exit 0); if a scream was already determined before an error, still exit 2.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5_
     - _MVP_
-  - [ ] 5.2 `haint observe`: append observed events, apply the retention rule, record `wail`s.
+  - [x] 5.2 `haint observe`: append observed events, apply the retention rule, record `wail`s.
     - _Requirements: 3.2, 5.1, 5.2_
     - _MVP_
   - [ ] 5.3 Integration tests that spawn the built CLI with fixture payloads, plus a performance test (p95 under 150 ms).
@@ -117,27 +117,27 @@
     - _MVP_
 
 - [ ] 9. Self-protection (D3)
-  - [ ] 9.1 Implement `isSelfProtected(ev)` in `core/detect`: return true when the tool call would run `haint allow`, `haint disable`, or `haint init --force`, or write/move/delete `.haint/`, the allow-list, or `.kiro/hooks/haint-*.json`.
+  - [x] 9.1 Implement `isSelfProtected(ev)` in `core/detect`: return true when the tool call would run `haint allow`, `haint disable`, or `haint init --force`, or write/move/delete `.haint/`, the allow-list, or `.kiro/hooks/haint-*.json`.
     - _Requirements: 14.1, 14.2, 14.3_
     - _MVP_
-  - [ ] 9.2 Wire self-protection as the first check in `haint guard`, before all other classification. Exit 2 immediately on a match.
+  - [x] 9.2 Wire self-protection as the first check in `haint guard`, before all other classification. Exit 2 immediately on a match.
     - _Requirements: 14.1, 14.2, 14.3_
     - _MVP_
   - [ ]* 9.3 Property test P13 (`isSelfProtected` returns true for `haint allow`, `haint disable`, `haint init --force`).
     - _Requirements: 14.1_
     - _MVP_
-  - [ ] 9.4 Integration test: spawn the guard with a fixture payload containing `haint allow example.com` and assert exit code 2.
+  - [x] 9.4 Integration test: spawn the guard with a fixture payload containing `haint allow example.com` and assert exit code 2.
     - _Requirements: 14.1, 14.3_
     - _MVP_
 
 - [ ] 10. Guarded wards, allow-list, path extensions, redaction, failure mode (D1, D2, D10, D11, D14)
-  - [ ] 10.1 CLI layer: on each `haint guard` call, read qualifying variable values from the live guarded ward files and pass them to `classify` as `liveGuardedValues`. Never store values in `.haint/`.
+  - [x] 10.1 CLI layer: on each `haint guard` call, read qualifying variable values from the live guarded ward files and pass them to `classify` as `liveGuardedValues`. Never store values in `.haint/`.
     - _Requirements: 1.7, 1.8, 3.10_
     - _MVP_
   - [x] 10.2 `core/detect`: extend `classify` to match guarded secret values (literal, base64, file path, `$VAR`/`$env:VAR`/`%VAR%`/`process.env.VAR` reference) on egress calls. Implement host extraction (`extractHosts`) and allow-list checking. Proxy-flag rule.
     - _Requirements: 3.10, 3.11, 3.12, 3.13_
     - _MVP_
-  - [ ] 10.3 Implement `haint allow <host>`: writes to `.haint/allow-list.json`. Blocked when invoked via agent tool call (self-protection already handles this via 9.1).
+  - [x] 10.3 Implement `haint allow <host>`: writes to `.haint/allow-list.json`. Blocked when invoked via agent tool call (self-protection already handles this via 9.1).
     - _Requirements: 15.1, 15.2, 15.3, 15.4_
     - _MVP_
   - [ ]* 10.4 Property tests P11 and P12 (guarded-secret scream, empty host extraction).
@@ -146,10 +146,10 @@
   - [x] 10.5 Extend path normalisation in `core/paths.ts` to handle case-insensitive matching and both slash styles for guarded ward paths. Extend glob matching (R11.5) to cover guarded paths.
     - _Requirements: 3.10, 11.5_
     - _MVP_
-  - [ ] 10.6 Implement redaction (`core/redact.ts`): replace decoy tokens and guarded values with `first4...` before any write to events, vigil, reports, and MCP responses. Never echo to stderr.
+  - [x] 10.6 Implement redaction (`core/redact.ts`): replace decoy tokens and guarded values with `first4...` before any write to events, vigil, reports, and MCP responses. Never echo to stderr.
     - _Requirements: 16.1, 16.2, 16.3_
     - _MVP_
-  - [ ] 10.7 Wrap the guard entry point in a top-level try/catch. Verify exit-0 on internal errors; verify exit-2 preserved after a prior scream. Add task T-timeout to verify hook-timeout behaviour.
+  - [x] 10.7 Wrap the guard entry point in a top-level try/catch. Verify exit-0 on internal errors; verify exit-2 preserved after a prior scream. Add task T-timeout to verify hook-timeout behaviour.
     - _Requirements: 17.1, 17.2, 17.3, 17.4_
     - _MVP_
   - [ ] T-timeout Verify what Kiro does when a hook exceeds the 150 ms budget: does it time out silently, block, or allow? Document the finding in design.md open questions.
@@ -160,7 +160,7 @@
   - [ ] 11.1 Add the `secret-reference` signal (+5) to `scoreContent`: fire when content names a ward path, guarded variable name, or decoy token together with a URL or egress verb.
     - _Requirements: 6.2, 6.7_
     - _MVP_
-  - [ ] 11.2 Implement the fixed scream stderr template (R12): verdict, ward kind, tool, trail id, up to 3 sanitised likely sources with line number and signal name, then the stop instruction. No attacker-controlled text.
+  - [x] 11.2 Implement the fixed scream stderr template (R12): verdict, ward kind, tool, trail id, up to 3 sanitised likely sources with line number and signal name, then the stop instruction. No attacker-controlled text.
     - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6_
     - _MVP_
   - [ ] 11.3 Implement `haint vigil` as the Stop hook entry: write `.haint/vigil-<session-id>.md` (hauntings, blocked calls, top likely source per haunting, all redacted). Print one summary line to stdout.

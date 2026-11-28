@@ -110,7 +110,9 @@ export function parseKiroHookPayload(
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    // Strip a leading UTF-8 BOM some shells prepend before parsing.
+    const body = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+    parsed = JSON.parse(body);
   } catch {
     return {
       ok: false,
