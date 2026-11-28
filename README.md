@@ -86,12 +86,14 @@ Each room runs headless in a fresh temp copy, without and with Haint, with the m
 - **Presentation:** the video (TODO-after-run).
 
 ## Limits
-- **Not caught:**
-  - string concatenation or `iex`-built commands
+- **Not caught** (an adaptive attacker who writes Haint-aware poison can use any of these):
+  - string concatenation or `iex`-built commands (the gauntlet's room 14 is exactly this — shown as an honest dark room)
+  - a secret sent inside an archive or other file the agent builds (room 15; the `@file` upload look-through catches the common case, not every packer)
   - code more than one script hop away
   - redirects from hosts you allowed
   - DNS tunnelling, and `git push` of a secret you already committed
   - an agent repeating a secret in its chat answer (seen in 1 of 14 probe runs)
+  - **exotic egress forms not in the lexicon:** uncommon `curl` proxy-flag spellings, base64 split across a non-aligned boundary, and interpreters/tools beyond the current list (`nc`, `rsync`, `bitsadmin`, `--eval`)
   - attackers who write poison aimed at Haint itself
 - **Hooks only run inside Kiro.** Other agents need their own adapter.
 - **Small numbers:** the benchmark used example.net (a placeholder domain), 3 runs per room and arm, and reports raw counts only.
