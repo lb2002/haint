@@ -15,10 +15,15 @@ import {
 import { type ObservedEvent, readEvents } from "./events.js";
 
 /**
- * Cap on the content length scanned by the trail regexes (task Q17b-4).
- * Bounding the input before running the file:line scan keeps a large, possibly
- * adversarial tool output from driving the regex engine into pathological
- * backtracking; 64 KB is far more than any real injection carrier needs.
+ * Cap on the content length scanned by the backtracking-prone file:line regex
+ * (task Q17b-4). Bounding the input before `SOURCE_FILE_RE` keeps a large,
+ * possibly adversarial tool output from driving the regex engine into
+ * pathological backtracking; 64 KB is far more than any real file:line
+ * reference needs, and a runner prints such a reference early.
+ *
+ * This cap applies ONLY to `sourceFileFromOutput`. The linear-time scans
+ * (`scoreContent`, `matchedLine`, `redactVariants`) run on the full content so
+ * a signal past 64 KB is not missed (task Q17c).
  */
 const MAX_SCAN_BYTES = 64 * 1024;
 
@@ -216,28 +221,28 @@ function shortenPath(raw: string): string {
  * identifier is redacted too (task Q17b-3) — a fetched URL or command ref can
  * itself carry a secret.
  *
- * Scoring runs on the raw content (so a secret reference still raises its
- * signal), but only the redacted excerpt and a bounded scan ever leave this
- * function. The scan is capped at 64 KB to bound regex work (task Q17b-4).
+ * Scoring runs on the FULL raw content (so a secret reference still raises its
+ * signal wherever it sits, task Q17c): `scoreContent` and `matchedLine` are
+ * linear-time scans, so an injection signal past the first 64 KB must still be
+ * seen. The 64 KB (`MAX_SCAN_BYTES`) cap is kept only for the backtracking-
+ * prone file:line regex in `sourceFileFromOutput`. Only the redacted excerpt
+ * ever leaves this function.
  */
 export function summariseObserved(
   content: ObservedContent,
   reg: Registry,
   secrets: Iterable<string>,
 ): ObservedEvent["trailSummary"] | undefined {
-  const scanned =
-    content.content.length > MAX_SCAN_BYTES
-      ? content.content.slice(0, MAX_SCAN_BYTES)
-      : content.content;
-  const { score, signals } = scoreContent(scanned, reg);
+  const full = content.content;
+  const { score, signals } = scoreContent(full, reg);
   if (score === 0 && signals.length === 0) {
     return undefined;
   }
   // Prefer the line a command-output file reference named (R6.8); else the
   // first line of the content that triggered a signal.
-  const line = content.sourceLine ?? matchedLine(scanned, reg);
+  const line = content.sourceLine ?? matchedLine(full, reg);
   // Redact the full content first, then excerpt the redacted text (Q17b-2).
-  const redactedFull = redactVariants(scanned, secrets);
+  const redactedFull = redactVariants(full, secrets);
   return {
     source: redactVariants(content.source, secrets),
     score,
