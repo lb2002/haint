@@ -1,0 +1,13 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "haint-guard",
+      "description": "Haint: check every tool call against the wards before it runs and block secret egress.",
+      "trigger": "PreToolUse",
+      "action": { "type": "command", "command": "node packages/cli/dist/haint.js guard" },
+      "timeout": 10,
+      "enabled": false
+    }
+  ]
+}
