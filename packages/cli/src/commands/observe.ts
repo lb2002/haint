@@ -4,7 +4,7 @@ import {
   classify,
   extractTargets,
   parseKiroHookPayload,
-  redact,
+  redactVariants,
 } from "@haint/core";
 import {
   type EventRecord,
@@ -24,7 +24,7 @@ import {
   readLiveGuardedValues,
   readStdin,
 } from "../runtime.js";
-import { observedContentOf, summariseObserved } from "../trail.js";
+import { observedContentOf, sanitizeUrl, summariseObserved } from "../trail.js";
 
 /** Keep at most this many `observed` events in the log (R5.2). */
 const OBSERVED_RETENTION_LIMIT = 10_000;
@@ -71,27 +71,30 @@ export function runObserve(workspaceRoot: string): number {
     // Append the observed event with redacted input (R5.1, R16.1). Also
     // compute the possession-trail summary (R6.2, R6.8) from the content this
     // call surfaced: the file read, the command output, or the fetched page.
+    //
+    // Every stored field is redacted, not just the excerpt (task Q17b-3):
+    // `paths` and `urls` can embed a secret, and a URL's query string or
+    // userinfo can carry an exfiltrated value, so URLs are first stripped of
+    // their secret-bearing parts (query, fragment, userinfo) and then redacted
+    // against every secret variant.
     const { paths, urls } = extractTargets(ev);
     const observed: ObservedEvent = {
       type: "observed",
       ts: ev.ts,
       sessionId: ev.sessionId,
       tool: ev.tool,
-      paths: dedupe(paths),
-      urls: dedupe(urls),
-      inputMasked: redact(rawInputString(ev), secrets),
+      paths: dedupe(paths).map((p) => redactVariants(p, secrets)),
+      urls: dedupe(urls).map((u) => redactVariants(sanitizeUrl(u), secrets)),
+      inputMasked: redactVariants(rawInputString(ev), secrets),
     };
     if (reg) {
       const content = observedContentOf(ev);
       if (content) {
-        const summary = summariseObserved(content, reg);
+        // summariseObserved redacts the full content before excerpting and
+        // redacts the source, so no secret variant reaches trailSummary.
+        const summary = summariseObserved(content, reg, secrets);
         if (summary) {
-          // Redact any secret value from the stored excerpt before writing
-          // (R6.6, R16.1). Signals and line numbers carry no secret.
-          observed.trailSummary = {
-            ...summary,
-            excerpt: redact(summary.excerpt, secrets),
-          };
+          observed.trailSummary = summary;
         }
       }
     }
@@ -125,7 +128,7 @@ function logWail(workspaceRoot: string, verdict: Verdict, ev: ToolEvent, secrets
     wardIds: verdict.wardIds,
     wardKind: verdict.wardKind,
     tool: ev.tool,
-    inputMasked: redact(rawInputString(ev), secrets),
+    inputMasked: redactVariants(rawInputString(ev), secrets),
   };
   appendEvent(workspaceRoot, record);
 }

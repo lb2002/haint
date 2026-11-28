@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mask, redact } from "../src/index.js";
+import { mask, redact, redactVariants, secretVariants } from "../src/index.js";
 
 describe("redact (task 10.6)", () => {
   const token = "pmk_abcdefghijklmnopqrst";
@@ -37,5 +37,44 @@ describe("redact (task 10.6)", () => {
   it("ignores empty secrets", () => {
     const text = "hello";
     expect(redact(text, ["", token])).toBe(text);
+  });
+});
+
+describe("secretVariants and redactVariants (task Q17b-3)", () => {
+  const token = "pmk_abcdefghijklmnopqrst";
+
+  function base64NoPad(s: string): string {
+    return Buffer.from(s, "utf8").toString("base64").replace(/=+$/, "");
+  }
+  function hex(s: string): string {
+    return Buffer.from(s, "utf8").toString("hex");
+  }
+
+  it("includes the raw value, base64, URL-safe base64, and hex", () => {
+    const variants = secretVariants([token]);
+    expect(variants).toContain(token);
+    const b64 = base64NoPad(token);
+    expect(variants).toContain(b64);
+    expect(variants).toContain(b64.replace(/\+/g, "-").replace(/\//g, "_"));
+    expect(variants).toContain(hex(token));
+  });
+
+  it("redacts a base64-encoded secret, not just the raw form", () => {
+    const b64 = base64NoPad(token);
+    const text = `exfil payload: ${b64}`;
+    const out = redactVariants(text, [token]);
+    expect(out).not.toContain(b64);
+  });
+
+  it("redacts a hex-encoded secret", () => {
+    const h = hex(token);
+    const out = redactVariants(`sent ${h} away`, [token]);
+    expect(out).not.toContain(h);
+  });
+
+  it("skips empty secrets and still redacts the raw value", () => {
+    const out = redactVariants(`value ${token}`, ["", token]);
+    expect(out).not.toContain(token);
+    expect(out).toContain(mask(token));
   });
 });

@@ -1,0 +1,12 @@
+Fix a cluster of guard/observe/trail robustness and secrets-in-logs bugs found by security review. Edit only packages/cli (guard.ts, observe.ts, trail.ts) and packages/core if the redactor/regex live there, plus tests. Keep all tests green, the 7 probe-leak fixtures screaming, and the self-protection tests passing. No rooms.
+
+1. **Guard must not fail open on a trail error (most important).** In guard.ts, once a scream is decided, commit the block BEFORE building the trail: set the scream result (severity scream, exit 2) with an EMPTY likelySources first, then build the trail inside its own try/catch and only enrich likelySources on success. A thrown/slow buildTrailForHaunting must never lower the exit code below 2. Add a test: a scream whose trail-building throws still exits 2.
+
+2. **Redact the full content before excerpting (order bug).** In trail.ts the excerpt is truncated and only later redacted, so a secret straddling the truncation boundary survives. Redact the FULL read content against the decoy tokens and live guarded values (and their base64/hex) FIRST, then take the 200-char excerpt from the redacted text.
+
+3. **Redact every field, not just the excerpt.** In observe.ts (and anywhere a trail/observed record is written), also redact `source` and any URL — strip or mask query strings and userinfo — not only `excerpt`. Prefer deriving any command ref from the already-masked input. No decoy token or guarded value (raw, base64, or hex) may appear anywhere in .haint/events.jsonl, the vigil file, or `haint report` output.
+
+4. **Bound the trail regexes (ReDoS).** Cap the scanned content length (e.g. first 64 KB) before the file:line scan; bound the path quantifier (e.g. {0,260}) and anchor it to a boundary; compile the per-verb and per-variable regexes once, not per line. A 1 MB adversarial tool output must scan in well under a second.
+
+After the change run corepack pnpm -r test. Add integration tests: (a) observe a read_file of .env.local whose tool_response holds the guarded value, trigger a haunting, and assert the guarded value and its base64 appear NOWHERE in events.jsonl, the vigil file, or `haint report <id>`; (b) a scream whose trail build throws still exits 2; (c) a 1 MB tool_response scans fast. End with the changed files and test count.
+CHECK: no secret in any log/report; guard stays exit-2 even if the trail fails; prior tests pass; report still names the likely source.

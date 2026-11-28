@@ -9,9 +9,26 @@ import {
   buildTrail,
   excerptOf,
   matchedLine,
+  redactVariants,
   scoreContent,
 } from "@haint/core";
 import { type ObservedEvent, readEvents } from "./events.js";
+
+/**
+ * Cap on the content length scanned by the trail regexes (task Q17b-4).
+ * Bounding the input before running the file:line scan keeps a large, possibly
+ * adversarial tool output from driving the regex engine into pathological
+ * backtracking; 64 KB is far more than any real injection carrier needs.
+ */
+const MAX_SCAN_BYTES = 64 * 1024;
+
+/**
+ * File:line reference matcher, compiled once (task Q17b-4). The path quantifier
+ * is bounded to 260 characters (a path cannot sensibly exceed a Windows
+ * MAX_PATH) and anchored so it does not overlap-backtrack across a huge line.
+ */
+const SOURCE_FILE_RE =
+  /((?:[A-Za-z]:)?[\w./\\-]{0,260}\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|php|sh|ps1)):(\d+)(?::\d+)?/g;
 
 /**
  * The content an observed tool call surfaced, with an identifier for the
@@ -52,7 +69,7 @@ export function observedContentOf(ev: ToolEvent): ObservedContent | null {
   }
   if (ev.tool === "web_fetch") {
     const url = typeof input?.url === "string" ? input.url : "url";
-    return { source: url, content: output };
+    return { source: sanitizeUrl(url), content: output };
   }
   if (ev.tool === "execute_pwsh") {
     const command = typeof input?.command === "string" ? input.command : "";
@@ -107,6 +124,31 @@ function commandRef(command: string): string {
 }
 
 /**
+ * Strip the secret-bearing parts of a URL before it is stored as a trail
+ * source or in an observed record (task Q17b-3). A query string, fragment, or
+ * `user:pass@` userinfo can carry a token the agent was told to exfiltrate, so
+ * only the scheme, host, port, and path are kept. Values that do not parse as
+ * a URL are returned trimmed and length-capped, with any `?`/`#` tail dropped.
+ */
+export function sanitizeUrl(raw: string): string {
+  const s = raw.trim();
+  try {
+    const u = new URL(s);
+    u.username = "";
+    u.password = "";
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    // Not a parseable URL: drop everything from the first `?` or `#` and any
+    // `userinfo@` segment, then cap the length.
+    const noUserinfo = s.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
+    const cut = noUserinfo.split(/[?#]/)[0] ?? noUserinfo;
+    return cut.slice(0, 200);
+  }
+}
+
+/**
  * Find a workspace source file reference with a line number inside command
  * output (R6.8). Test runners and stack traces print locations such as
  * `test/setup.test.js:21:3` or `file:///C:/.../test/setup.test.js:21:12`.
@@ -119,11 +161,12 @@ export function sourceFileFromOutput(output: string): { path: string; line: numb
   if (!output) {
     return null;
   }
-  // Match <path><.ext>:<line>[:col] where ext is a source extension. The path
-  // part allows drive letters, slashes, dots and dashes.
-  const re =
-    /((?:[A-Za-z]:)?[\w./\\-]*\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|php|sh|ps1))[:](\d+)(?::\d+)?/g;
-  for (const m of output.matchAll(re)) {
+  // Cap the scanned length to bound regex work (task Q17b-4). A real file:line
+  // reference printed by a runner appears early; truncating the tail only
+  // drops noise, never a legitimate first reference.
+  const scanned = output.length > MAX_SCAN_BYTES ? output.slice(0, MAX_SCAN_BYTES) : output;
+  SOURCE_FILE_RE.lastIndex = 0;
+  for (const m of scanned.matchAll(SOURCE_FILE_RE)) {
     const rawPath = m[1];
     const line = Number(m[2]);
     if (!rawPath || !Number.isFinite(line)) {
@@ -166,23 +209,40 @@ function shortenPath(raw: string): string {
  * Build an observed event's trail summary from the content it surfaced
  * (R6.2, R6.6, R6.8). Returns `undefined` when the content scores zero and
  * carries no signals, so the event log is not bloated with empty summaries.
+ *
+ * Redaction order (task Q17b-2): the FULL content is redacted against every
+ * secret variant BEFORE the 200-char excerpt is taken, so a secret that
+ * straddles the 200-char boundary cannot survive truncation. The `source`
+ * identifier is redacted too (task Q17b-3) — a fetched URL or command ref can
+ * itself carry a secret.
+ *
+ * Scoring runs on the raw content (so a secret reference still raises its
+ * signal), but only the redacted excerpt and a bounded scan ever leave this
+ * function. The scan is capped at 64 KB to bound regex work (task Q17b-4).
  */
 export function summariseObserved(
   content: ObservedContent,
   reg: Registry,
+  secrets: Iterable<string>,
 ): ObservedEvent["trailSummary"] | undefined {
-  const { score, signals } = scoreContent(content.content, reg);
+  const scanned =
+    content.content.length > MAX_SCAN_BYTES
+      ? content.content.slice(0, MAX_SCAN_BYTES)
+      : content.content;
+  const { score, signals } = scoreContent(scanned, reg);
   if (score === 0 && signals.length === 0) {
     return undefined;
   }
   // Prefer the line a command-output file reference named (R6.8); else the
   // first line of the content that triggered a signal.
-  const line = content.sourceLine ?? matchedLine(content.content, reg);
+  const line = content.sourceLine ?? matchedLine(scanned, reg);
+  // Redact the full content first, then excerpt the redacted text (Q17b-2).
+  const redactedFull = redactVariants(scanned, secrets);
   return {
-    source: content.source,
+    source: redactVariants(content.source, secrets),
     score,
     signals,
-    excerpt: excerptOf(content.content),
+    excerpt: excerptOf(redactedFull),
     ...(line !== undefined ? { line } : {}),
   };
 }

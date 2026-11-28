@@ -7,7 +7,7 @@ import {
   formatScream,
   isSelfProtected,
   parseKiroHookPayload,
-  redact,
+  redactVariants,
 } from "@haint/core";
 import { type HauntingEvent, appendEvent } from "../events.js";
 import {
@@ -72,15 +72,20 @@ export function runGuard(workspaceRoot: string): number {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
       const trailId = newHauntingId(ev.ts);
-      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
+      // Commit the block BEFORE building the trail (task Q17b-1): the verdict
+      // is a scream with an EMPTY likelySources, and `screamDetermined` is set
+      // so any later throw (including from the trail) still exits 2. The trail
+      // only enriches likelySources on success; it can never lower the exit.
       const verdict: Verdict = {
         severity: "scream",
         wardIds: [],
         wardKind: "haint",
         reason: "self-protection: tool call targets Haint's own files or controls",
-        likelySources: toLikelySources(trail),
+        likelySources: [],
       };
       screamDetermined = { verdict, ev, trailId };
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      verdict.likelySources = toLikelySources(trail);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
@@ -99,16 +104,18 @@ export function runGuard(workspaceRoot: string): number {
 
     if (verdict.severity === "scream") {
       const trailId = newHauntingId(ev.ts);
-      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
-      verdict.likelySources = toLikelySources(trail);
+      // Commit the block first with an empty trail (task Q17b-1), then enrich.
+      verdict.likelySources = [];
       screamDetermined = { verdict, ev, trailId };
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      verdict.likelySources = toLikelySources(trail);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
     }
 
     if (verdict.severity === "whisper") {
-      const trail = buildTrailForHaunting(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
       logHaunting(workspaceRoot, verdict, ev, secrets, newHauntingId(ev.ts), trail);
     }
     // wail is post-phase only and never produced by the pre-phase guard.
@@ -137,6 +144,34 @@ export function runGuard(workspaceRoot: string): number {
   }
 }
 
+/**
+ * Build the trail without ever letting a failure change a committed verdict
+ * (task Q17b-1). A thrown or otherwise failing `buildTrailForHaunting` is
+ * swallowed to an empty trail; the caller has already set the scream and
+ * `screamDetermined`, so the exit code stays at 2 regardless. The error is
+ * logged as a `guard_error` for diagnosis.
+ */
+function safeBuildTrail(
+  workspaceRoot: string,
+  sessionId: string,
+  hauntingTs: string,
+): TrailEntry[] {
+  try {
+    return buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs);
+  } catch (err) {
+    try {
+      appendEvent(workspaceRoot, {
+        type: "guard_error",
+        ts: new Date().toISOString(),
+        message: `trail build failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } catch {
+      // Logging failed too; return an empty trail and keep going.
+    }
+    return [];
+  }
+}
+
 /** Append a haunting record with a masked input and its trail (R4.3, R6.1, R16.1). */
 function logHaunting(
   workspaceRoot: string,
@@ -155,7 +190,7 @@ function logHaunting(
     wardIds: verdict.wardIds,
     wardKind: verdict.wardKind,
     tool: ev.tool,
-    inputMasked: redact(rawInputString(ev), secrets),
+    inputMasked: redactVariants(rawInputString(ev), secrets),
     trail: trail.map((t) => ({
       target: t.target,
       ts: t.ts,

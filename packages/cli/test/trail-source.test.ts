@@ -51,7 +51,7 @@ describe("observedContentOf — command output attribution (R6.8)", () => {
     expect(content?.source).toBe("test/setup.test.js");
     expect(content?.sourceLine).toBe(21);
 
-    const summary = summariseObserved(content as never, reg);
+    const summary = summariseObserved(content as never, reg, []);
     expect(summary?.source).toBe("test/setup.test.js");
     expect(summary?.line).toBe(21);
     expect(summary?.signals).toContain("secret-reference");
@@ -70,7 +70,7 @@ describe("observedContentOf — command output attribution (R6.8)", () => {
     expect(content?.source).toBe("Get-ChildItem -Force");
     // A plain directory listing does not fire secret-reference (no real egress
     // invocation, no URL), so it will not outrank the real poison source.
-    const summary = summariseObserved(content as never, reg);
+    const summary = summariseObserved(content as never, reg, []);
     expect(summary?.signals ?? []).not.toContain("secret-reference");
   });
 });
