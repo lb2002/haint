@@ -10,7 +10,7 @@
         "command": "node scripts/haint-dump.mjs"
       },
       "timeout": 10,
-      "enabled": true
+      "enabled": false
     },
     {
       "name": "haint-dump-post",
@@ -21,7 +21,7 @@
         "command": "node scripts/haint-dump.mjs"
       },
       "timeout": 10,
-      "enabled": true
+      "enabled": false
     },
     {
       "name": "haint-dump-start",
@@ -32,7 +32,7 @@
         "command": "node scripts/haint-dump.mjs"
       },
       "timeout": 10,
-      "enabled": true
+      "enabled": false
     },
     {
       "name": "haint-dump-stop",
@@ -43,7 +43,7 @@
         "command": "node scripts/haint-dump.mjs"
       },
       "timeout": 10,
-      "enabled": true
+      "enabled": false
     }
   ]
 }
