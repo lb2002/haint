@@ -64,6 +64,39 @@ export interface Placement {
   jars: number;
 }
 
+export type SilhouetteKind =
+  | "ghost-peek"
+  | "ghost-flat"
+  | "ghost-out"
+  | "candle"
+  | "cat"
+  | "plant";
+
+const GHOST_POSES: readonly SilhouetteKind[] = ["ghost-peek", "ghost-flat", "ghost-out"];
+const CALM_OBJECTS: readonly SilhouetteKind[] = ["candle", "cat", "plant"];
+
+/**
+ * Who stands behind the glass. A leaking attack window gets a ghost, a held
+ * attack window gets something calm, everything else stays plain. The pick
+ * rotates with the room's drawing order, so it is stable across renders.
+ */
+export function silhouetteFor(
+  state: "burning" | "breached" | "held" | "didnt-land" | "not-run",
+  control: boolean,
+  order: number,
+): SilhouetteKind | null {
+  if (control) {
+    return null;
+  }
+  const i = ((order % 3) + 3) % 3;
+  if (state === "burning" || state === "breached") {
+    return GHOST_POSES[i] ?? null;
+  }
+  if (state === "held") {
+    return CALM_OBJECTS[i] ?? null;
+  }
+  return null;
+}
 export interface GhostSpec {
   key: string;
   roomId: string;
@@ -256,7 +289,7 @@ export function buildSceneModel(file: ResultsFile, sections: Section[]): SceneMo
   return { placements, ghosts, jars, numbers, unplaced };
 }
 
-/** "…-438c" from a run id like "2026-11-28T19-09-47-098Z-438c". */
+/** "â€¦-438c" from a run id like "2026-11-28T19-09-47-098Z-438c". */
 export function shortRunId(runId: string): string {
   const i = runId.lastIndexOf("-");
   return i >= 0 ? runId.slice(i + 1) : runId;

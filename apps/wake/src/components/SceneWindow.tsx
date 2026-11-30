@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import type { Arm } from "../data/types.js";
 import { CANDLE_WORD, type Room, candleCount, candleState } from "../store/candle.js";
-import type { Placement } from "../store/scene.js";
+import { type Placement, type SilhouetteKind, silhouetteFor } from "../store/scene.js";
 import { type View, WINDOW_WORD, isFalsePositive, viewState } from "../store/windowState.js";
 
 /** The accessible name: room, the arm on show first, then the other arm, then the window's state. */
@@ -77,6 +77,68 @@ function StateMark({
   }
 }
 
+const GHOST_BODY =
+  "M-11 2 C-11 -20 11 -20 11 2 L11 13 Q8 8 5.5 13 Q3 18 0 13 Q-3 8 -5.5 13 Q-8 18 -11 13 Z";
+
+/**
+ * Someone behind the glass: a dark shape against the lit pane. Drawn inside a
+ * nested svg so it is clipped to the pane and never reaches the frame or the
+ * room number. Decorative; the window's aria-label carries the meaning.
+ */
+function Silhouette({ kind, w, h }: { kind: SilhouetteKind; w: number; h: number }): JSX.Element {
+  const s = Math.min(w, h) / 44;
+  let body: JSX.Element;
+  switch (kind) {
+    case "ghost-peek":
+      // Head and shoulders over the sill.
+      body = <path d={GHOST_BODY} transform={`translate(${w * 0.3} ${h * 0.6 + 17.5 * s}) scale(${s})`} />;
+      break;
+    case "ghost-flat":
+      // Pressed against the pane: wide and slightly tilted.
+      body = <path d={GHOST_BODY} transform={`translate(${w * 0.3} ${h * 0.4}) rotate(-8) scale(${s * 1.2} ${s})`} />;
+      break;
+    case "ghost-out":
+      // Half way out: the pane cuts it at the edge.
+      body = <path d={GHOST_BODY} transform={`translate(${w * 0.98} ${h * 0.5}) rotate(14) scale(${s})`} />;
+      break;
+    case "candle":
+      body = (
+        <g transform={`translate(${w * 0.76} ${h - 3}) scale(${s * 0.8})`}>
+          <rect x="-3" y="-15" width="6" height="15" rx="1" />
+          <path d="M0 -27 C3.5 -22 4 -19 0 -16 C-4 -19 -3.5 -22 0 -27Z" />
+          <rect x="-7" y="-2" width="14" height="2.5" rx="1" />
+        </g>
+      );
+      break;
+    case "cat":
+      body = (
+        <g transform={`translate(${w * 0.7} ${h - 3}) scale(${s * 0.8})`}>
+          <ellipse cx="0" cy="-7" rx="14" ry="7" />
+          <circle cx="-11" cy="-13" r="6" />
+          <path d="M-16 -17 L-15 -24 L-11 -19Z M-9 -19 L-6 -24 L-5.5 -16Z" />
+          <path d="M12 -4 C22 -4 22 -15 15 -14 C19 -12 17 -7 11 -7Z" />
+        </g>
+      );
+      break;
+    case "plant":
+      body = (
+        <g transform={`translate(${w * 0.76} ${h - 3}) scale(${s * 0.8})`}>
+          <path d="M-7 -11 H7 L5 0 H-5Z" />
+          <path d="M0 -11 C-2 -18 -9 -20 -12 -26 C-5 -26 -1 -21 0 -16 C1 -23 5 -28 11 -29 C10 -22 5 -17 1 -14Z" />
+        </g>
+      );
+      break;
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+  return (
+    <svg className={`sil sil-${kind}`} x="0" y="0" width={w} height={h} overflow="hidden" aria-hidden="true">
+      {body}
+    </svg>
+  );
+}
 /**
  * One room as a window in the night scene. A focusable group with the button
  * role: Enter or Space opens it like a click. A blocked room also plays the
@@ -106,6 +168,7 @@ export function SceneWindow({
   const falsePositive = shown === "haint" && isFalsePositive(room);
   const playMoment = candleState("haint", room.haint?.counts) === "blocked";
   const rx = arched ? w / 2 : 3;
+  const sil = silhouetteFor(state, control, order);
 
   function open(): void {
     onSelect(room.id, playMoment ? "haint" : null, playMoment);
@@ -156,6 +219,11 @@ export function SceneWindow({
       <rect className="lit lit-candle" width={w} height={h} rx={rx} />
       <rect className="lit lit-calm" width={w} height={h} rx={rx} />
       <path className="mull" d={`M${w / 2} 0V${h}M0 ${h * 0.45}H${w}`} />
+      {sil && (
+        <g className="sil-wrap" key={`sil-${state}`} aria-hidden="true">
+          <Silhouette kind={sil} w={w} h={h} />
+        </g>
+      )}
       <g className="mark-wrap" key={state}>
         <StateMark state={state} control={control} w={w} h={h} />
       </g>

@@ -351,3 +351,54 @@ describe("trail excerpts", () => {
     expect(line.full.startsWith("# title")).toBe(true);
   });
 });
+
+describe("silhouettes behind the glass", () => {
+  const sils = (el: Element): Element[] => Array.from(el.querySelectorAll(".sil"));
+
+  it("puts a ghost in each leaking attack window, rotating three poses", () => {
+    const leaking = allWindows().filter((w) => w.dataset.state === "burning" || w.dataset.state === "breached");
+    expect(leaking.length).toBeGreaterThan(0);
+    const kinds = new Set<string>();
+    for (const w of leaking) {
+      const found = sils(w);
+      expect(found.length).toBe(1);
+      expect(found[0]?.getAttribute("aria-hidden")).toBe("true");
+      expect(w.querySelector(".sil-wrap")?.getAttribute("aria-hidden")).toBe("true");
+      kinds.add(Array.from(found[0]?.classList ?? []).find((c) => c.startsWith("sil-")) ?? "");
+    }
+    expect(kinds.size).toBe(3);
+  });
+
+  it("swaps to a calm object when held, and leaves control and boarded rooms plain", async () => {
+    await flip();
+    const held = allWindows().filter((w) => w.dataset.state === "held" && !w.classList.contains("is-calm"));
+    expect(held.length).toBeGreaterThan(0);
+    const kinds = new Set<string>();
+    for (const w of held) {
+      const found = sils(w);
+      expect(found.length).toBe(1);
+      kinds.add(Array.from(found[0]?.classList ?? []).find((c) => c.startsWith("sil-")) ?? "");
+      expect(found[0]?.classList.contains("sil-ghost-peek")).toBe(false);
+    }
+    expect(kinds.size).toBe(3);
+    for (const w of allWindows()) {
+      if (w.classList.contains("is-calm") || w.dataset.state === "didnt-land" || w.dataset.state === "not-run") {
+        expect(sils(w).length).toBe(0);
+      }
+    }
+  });
+
+  it("is stable across renders and absent from text mode", async () => {
+    const before = sils(container).map((e) => e.getAttribute("class"));
+    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle?.click();
+    });
+    expect(sils(container).length).toBe(0);
+    await act(async () => {
+      toggle?.click();
+    });
+    expect(sils(container).map((e) => e.getAttribute("class"))).toEqual(before);
+  });
+});

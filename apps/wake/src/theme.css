@@ -1394,3 +1394,16 @@ details.disclosure[open] > summary {
   color: var(--mute);
   font-size: 15px;
 }
+
+/* ---- Silhouettes behind the glass: dark, low contrast, decorative -------- */
+.win .sil-wrap {
+  animation: mark-in 0.9s both;
+  animation-delay: var(--d);
+  pointer-events: none;
+}
+
+.win .sil {
+  fill: #0b0919;
+  opacity: 0.5;
+  pointer-events: none;
+}
