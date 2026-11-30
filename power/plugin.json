@@ -3,8 +3,8 @@
   "name": "haint",
   "version": "0.1.0",
   "description": "A tripwire for coding agents: decoy and guarded secrets, a guard that blocks secret egress, and a trail that names the file that asked for it.",
-  "author": { "name": "TODO-Linus: your display name" },
+  "author": { "name": "lb2002" },
   "keywords": ["security", "prompt-injection", "secrets", "hooks", "kiroween"],
   "license": "MIT",
-  "repository": "TODO-Linus: https://github.com/<owner>/haint"
+  "repository": "https://github.com/lb2002/haint"
 }

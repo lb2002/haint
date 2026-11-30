@@ -4,7 +4,7 @@
     "haint": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "github:<owner>/haint", "mcp"]
+      "args": ["-y", "github:lb2002/haint", "mcp"]
     }
   }
 }
