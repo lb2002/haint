@@ -82,7 +82,7 @@ Prerequisites: Node.js 22 or newer and Corepack (for pnpm).
 npx github:lb2002/haint init
 ```
 
-Haint is not on npm. `npx github:lb2002/haint mcp` (the Power's MCP server) and `… init` (plants the wards) are verified from a clean folder; but the guard hook that `init` writes points at the built CLI in the repo, so for **firing hooks** use the from-source install below (or set `HAINT_HOOK_CLI`). The fully-tested path is from source ([github.com/lb2002/haint](https://github.com/lb2002/haint)):
+Haint is not on npm; it runs straight from GitHub. `npx github:lb2002/haint init` plants the wards, copies the self-contained CLI into the protected `.haint/bin/haint.mjs`, and writes the Kiro hook and MCP entries pointing at that copy — so the guard **fires with no source checkout** (verified from a clean folder). The from-source install below is the same thing wired to a local build, for working on Haint itself:
 
 ```powershell
 git clone https://github.com/lb2002/haint
