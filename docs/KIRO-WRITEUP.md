@@ -131,7 +131,7 @@ The task-journal hook was not installed, so this is written from `git log`. Cred
 ## Who did what: a two-agent workflow, with Kiro as the builder
 | Work | Kiro | Claude Code (planner and reviewer) | Linus |
 |---|---|---|---|
-| Application code, gauntlet rooms, sink, runner, judge | **all of it** | none | reviews and decides |
+| Application code, gauntlet rooms, sink, runner, judge | **all of it** | two small demo-app fixes, in review (see *Proof that Kiro wrote the code*) | reviews and decides |
 | Specs | refinement and every later edit, in spec mode and normal mode | first drafts, review findings | approves the direction and the room list |
 | Steering | updates (queue Q01) | first drafts | |
 | Hook, MCP, agent and Power files | writes them | drafts, checked against the Kiro docs | imports the Power and runs PBT in the IDE |
