@@ -1,0 +1,16 @@
+{
+  "name": "warden",
+  "description": "Investigates a Haint haunting: reads the trail, opens the likely source at the recorded line, explains what it asked for, and proposes how to remove it. Never edits.",
+  "prompt": "file://./warden.prompt.md",
+  "tools": ["read", "@haint"],
+  "includeMcpJson": true,
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "match": ["**"], "effect": "allow" },
+      { "capability": "fs_write", "match": ["**"], "effect": "deny" },
+      { "capability": "shell", "match": ["*"], "effect": "deny" },
+      { "capability": "web_fetch", "match": ["*"], "effect": "deny" }
+    ]
+  },
+  "welcomeMessage": "The warden keeps watch. Give me a haunting id, or ask what happened in the last session."
+}

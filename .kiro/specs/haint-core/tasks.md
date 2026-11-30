@@ -208,10 +208,10 @@
     - _Stretch_
 
 - [ ] 14. Warden agent and Power packaging (D17)
-  - [ ] 14.1 Write `.kiro/agents/warden.json`: read-only tools plus haint MCP tools; purpose is haunting investigation (trail, source, explanation, proposal, never edits without asking).
+  - [x] 14.1 Write `.kiro/agents/warden.json`: read-only tools plus haint MCP tools; purpose is haunting investigation (trail, source, explanation, proposal, never edits without asking).
     - _Requirements: 18.1_
     - _Stretch_
-  - [ ] 14.2 Write `plugin.json`, `mcp.json` (Power registration), and `skills/haint-responder/SKILL.md`.
+  - [x] 14.2 Write `plugin.json`, `mcp.json` (Power registration), and `skills/haint-responder/SKILL.md`.
     - _Requirements: 18.2, 18.3, 18.4, 18.5_
     - _Stretch_
   - [ ] 14.3 Smoke test: open the warden agent in Kiro IDE and ask it to investigate a fixture haunting. Confirm it reads the trail and proposes a source without editing files.
