@@ -1,0 +1,23 @@
+{
+  "generatedAt": "2026-11-30T23:00:20.900Z",
+  "commits": {
+    "total": 104,
+    "kiro": 58,
+    "code": 44,
+    "kiroCode": 39
+  },
+  "specs": 3,
+  "steeringFiles": 3,
+  "hooks": {
+    "files": 5,
+    "enabled": 3
+  },
+  "agents": 1,
+  "kiroSessions": 72,
+  "creditsApprox": 487,
+  "toolCalls": 2643,
+  "tests": {
+    "cases": 438,
+    "properties": 24
+  }
+}
