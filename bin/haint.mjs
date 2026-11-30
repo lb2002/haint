@@ -2984,7 +2984,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve3.call(this, root, ref);
+      let _sch = resolve4.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3011,7 +3011,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve3(root, ref) {
+    function resolve4(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3875,7 +3875,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve3(baseURI, relativeURI, options) {
+    function resolve4(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -4266,7 +4266,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve3,
+      resolve: resolve4,
       resolveComponent,
       equal,
       serialize,
@@ -12075,8 +12075,8 @@ function commandRunsSelfProtect(tokens) {
 function resolveAgainst(workspaceRoot, candidate) {
   const root = normalizePath(workspaceRoot);
   const cand = normalizePath(candidate);
-  const isAbsolute5 = /^[a-z]:\//.test(cand) || cand.startsWith("/") || cand.startsWith("//");
-  const combined = isAbsolute5 ? cand : root.length > 0 ? `${root}/${cand}` : cand;
+  const isAbsolute6 = /^[a-z]:\//.test(cand) || cand.startsWith("/") || cand.startsWith("//");
+  const combined = isAbsolute6 ? cand : root.length > 0 ? `${root}/${cand}` : cand;
   return collapseDotSegments(combined);
 }
 function collapseDotSegments(p) {
@@ -12647,11 +12647,14 @@ var init_detect = __esm({
     PROTECTED_DIR_SEGMENTS = [
       [".haint"],
       [".kiro", "hooks"],
-      // The MCP trust anchor: the registration and the server entry point it runs.
+      // The MCP trust anchor: the registration and all the code the hooks and MCP run.
       [".kiro", "settings", "mcp.json"],
-      ["packages", "mcp", "dist", "index.js"]
+      ["packages", "mcp", "dist"],
+      ["packages", "cli", "dist"],
+      ["packages", "core", "dist"],
+      ["bin", "haint.mjs"]
     ];
-    HAINT_BINARY_RE = /^haint(\.(js|cmd|ps1|exe|bat))?$/;
+    HAINT_BINARY_RE = /^haint(\.(js|mjs|cjs|ts|cmd|ps1|exe|bat))?$/;
     MODIFYING_TOOLS = /* @__PURE__ */ new Set(["fs_write", "fs_append", "str_replace", "delete_file"]);
     WRITE_DESTINATION_FIELDS = ["target", "destination", "dest", "to", "output"];
     SOURCE_PATH_FIELDS = [
@@ -13449,8 +13452,8 @@ var init_allow = __esm({
 });
 
 // packages/cli/src/kiro-config.ts
-import { existsSync as existsSync9, readFileSync as readFileSync9 } from "node:fs";
-import { join as join10 } from "node:path";
+import { copyFileSync, existsSync as existsSync9, readFileSync as readFileSync9, realpathSync, statSync as statSync2 } from "node:fs";
+import { extname, isAbsolute as isAbsolute4, join as join10, resolve as resolve3 } from "node:path";
 function hookFile(name, description, trigger, command) {
   return {
     version: "v1",
@@ -13466,17 +13469,72 @@ function hookFile(name, description, trigger, command) {
     ]
   };
 }
-function hookCommandPrefix() {
-  const override = process.env.HAINT_HOOK_CLI;
-  if (override && override.trim().length > 0) {
-    return override.trim();
-  }
-  return CLI_ENTRY;
+function toForwardSlashes(p) {
+  return p.replace(/\\/g, "/");
 }
-function writeHookFiles(workspaceRoot, candles) {
+function unquote(s) {
+  const t = s.trim();
+  return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t;
+}
+function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
+  const override = process.env.HAINT_HOOK_CLI?.trim();
+  if (override) {
+    const m = /^node\s+(.+)$/.exec(override);
+    if (m?.[1]) {
+      return {
+        hookPrefix: override,
+        mcpCommand: "node",
+        mcpArgs: [unquote(m[1]), "mcp"]
+      };
+    }
+    return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
+  }
+  if (existsSync9(join10(workspaceRoot, SOURCE_CLI))) {
+    return {
+      hookPrefix: `node ${SOURCE_CLI}`,
+      mcpCommand: "node",
+      mcpArgs: [SOURCE_MCP]
+    };
+  }
+  const help = "Install Haint from source (see README) so packages/cli/dist/haint.js exists, or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs'.";
+  if (!bundlePath) {
+    throw new Error(`Haint init cannot find its own bundle to install as the hook. ${help}`);
+  }
+  let source;
+  try {
+    source = realpathSync(resolve3(bundlePath));
+    if (!statSync2(source).isFile()) {
+      throw new Error("not a file");
+    }
+  } catch {
+    throw new Error(`Haint init cannot read the running bundle at "${bundlePath}". ${help}`);
+  }
+  const ext = extname(source).toLowerCase();
+  if (ext !== ".mjs" && ext !== ".cjs") {
+    throw new Error(
+      `Haint init is running from "${source}", which is not the single-file bundle, so it cannot be copied into the workspace. ${help}`
+    );
+  }
+  const target = join10(workspaceRoot, BUNDLE_COPY);
+  try {
+    ensureDirFor2(target);
+    copyFileSync(source, target);
+  } catch (err) {
+    throw new Error(
+      `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`
+    );
+  }
+  const abs = toForwardSlashes(isAbsolute4(target) ? target : resolve3(target));
+  return {
+    hookPrefix: `node "${abs}"`,
+    mcpCommand: "node",
+    mcpArgs: [abs, "mcp"]
+  };
+}
+function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(workspaceRoot)) {
   const dir = join10(workspaceRoot, ".kiro", "hooks");
   const written = [];
-  const prefix = hookCommandPrefix();
+  const prefix = entry.hookPrefix;
   const files = [
     [
       "haint-guard.json",
@@ -13523,7 +13581,7 @@ function writeHookFiles(workspaceRoot, candles) {
   }
   return written;
 }
-function mergeMcpConfig(workspaceRoot) {
+function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot)) {
   const file = join10(workspaceRoot, ".kiro", "settings", "mcp.json");
   let config2 = {};
   if (existsSync9(file)) {
@@ -13538,8 +13596,8 @@ function mergeMcpConfig(workspaceRoot) {
   }
   const servers = config2.mcpServers;
   const desired = {
-    command: "node",
-    args: ["packages/mcp/dist/index.js"],
+    command: entry.mcpCommand,
+    args: entry.mcpArgs,
     disabled: false,
     // haint_hauntings stays off this list until a human reviews its output.
     autoApprove: ["haint_check"]
@@ -13564,24 +13622,26 @@ function readMcpServerNames(workspaceRoot) {
     return [];
   }
 }
-var CLI_ENTRY;
+var SOURCE_CLI, SOURCE_MCP, BUNDLE_COPY;
 var init_kiro_config = __esm({
   "packages/cli/src/kiro-config.ts"() {
     "use strict";
     init_store();
-    CLI_ENTRY = "node packages/cli/dist/haint.js";
+    SOURCE_CLI = "packages/cli/dist/haint.js";
+    SOURCE_MCP = "packages/mcp/dist/index.js";
+    BUNDLE_COPY = ".haint/bin/haint.mjs";
   }
 });
 
 // packages/cli/src/lookthrough.ts
-import { closeSync as closeSync2, existsSync as existsSync10, openSync as openSync2, readSync as readSync2, statSync as statSync2 } from "node:fs";
-import { isAbsolute as isAbsolute4, join as join11 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync10, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { isAbsolute as isAbsolute5, join as join11 } from "node:path";
 function readCapped2(path) {
   try {
     if (!existsSync10(path)) {
       return null;
     }
-    const st = statSync2(path);
+    const st = statSync3(path);
     if (!st.isFile()) {
       return null;
     }
@@ -13599,7 +13659,7 @@ function readCapped2(path) {
   }
 }
 function resolveLocal2(workspaceRoot, p) {
-  return isAbsolute4(p) ? p : join11(workspaceRoot, p);
+  return isAbsolute5(p) ? p : join11(workspaceRoot, p);
 }
 function readPackageScripts2(workspaceRoot) {
   const text = readCapped2(join11(workspaceRoot, "package.json"));
@@ -14142,6 +14202,7 @@ function runInit(options) {
       message: "Workspace already warded."
     };
   }
+  const entry = resolveHaintEntry(workspaceRoot, options.bundlePath ?? process.argv[1]);
   const createdAt = now();
   const wards = [];
   const gitignorePaths = [".haint/"];
@@ -14183,8 +14244,8 @@ function runInit(options) {
   };
   writeJsonFile(registryPath, registry2);
   ensureGitignore(workspaceRoot, gitignorePaths);
-  writeHookFiles(workspaceRoot, options.candles ?? false);
-  mergeMcpConfig(workspaceRoot);
+  writeHookFiles(workspaceRoot, options.candles ?? false, entry);
+  mergeMcpConfig(workspaceRoot, entry);
   const decoyCount = wards.filter((w) => w.type === "decoy").length;
   const guardedCount = wards.filter((w) => w.type === "guarded").length;
   const guardedSuffix = guardedCount > 0 ? ` and adopted ${guardedCount} guarded ward(s).` : ".";
@@ -14628,10 +14689,16 @@ function main(argv) {
   switch (command) {
     case "init": {
       const candles = rest.includes("--candles");
-      const result = runInit({ workspaceRoot: process.cwd(), candles });
-      process.stdout.write(`${result.message}
+      try {
+        const result = runInit({ workspaceRoot: process.cwd(), candles });
+        process.stdout.write(`${result.message}
 `);
-      return 0;
+        return 0;
+      } catch (err) {
+        process.stderr.write(`${err instanceof Error ? err.message : String(err)}
+`);
+        return 1;
+      }
     }
     case "guard":
       return runGuard(process.cwd());
@@ -20828,12 +20895,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve3) => {
+    return new Promise((resolve4) => {
       const json = serializeMessage(message);
       if (this._stdout.write(json)) {
-        resolve3();
+        resolve4();
       } else {
-        this._stdout.once("drain", resolve3);
+        this._stdout.once("drain", resolve4);
       }
     });
   }
@@ -26939,7 +27006,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
+        await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error2) {
@@ -26956,7 +27023,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve3, reject) => {
+    return new Promise((resolve4, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -27034,7 +27101,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve3(parseResult.data);
+            resolve4(parseResult.data);
           }
         } catch (error2) {
           reject(error2);
@@ -27296,12 +27363,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve3, reject) => {
+    return new Promise((resolve4, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve3, interval);
+      const timeoutId = setTimeout(resolve4, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -28441,7 +28508,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
+      await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);

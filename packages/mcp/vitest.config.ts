@@ -17,5 +17,7 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     environment: "node",
+    // Temp workspaces have no built CLI; give init a trusted entry.
+    env: { HAINT_HOOK_CLI: "node /test/stand-in/haint.js" },
   },
 });

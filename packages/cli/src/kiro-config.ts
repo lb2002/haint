@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { writeJsonFile } from "./store.js";
+import { copyFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, join, resolve } from "node:path";
+import { ensureDirFor, writeJsonFile } from "./store.js";
 
 interface HookFile {
   version: "v1";
@@ -30,22 +30,100 @@ function hookFile(name: string, description: string, trigger: string, command: s
   };
 }
 
-const CLI_ENTRY = "node packages/cli/dist/haint.js";
+const SOURCE_CLI = "packages/cli/dist/haint.js";
+const SOURCE_MCP = "packages/mcp/dist/index.js";
+const BUNDLE_COPY = ".haint/bin/haint.mjs";
+
+/** The trusted entry that hooks and the MCP registration will run. */
+export interface HaintEntry {
+  /** Hook command prefix; `<prefix> guard|observe|vigil` is the full command. */
+  hookPrefix: string;
+  /** MCP server `command` and `args`. */
+  mcpCommand: string;
+  mcpArgs: string[];
+}
+
+function toForwardSlashes(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
+function unquote(s: string): string {
+  const t = s.trim();
+  return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t;
+}
 
 /**
- * The hook command prefix. Defaults to the workspace-relative CLI entry
- * (tech.md: hooks call `node packages/cli/dist/haint.js <cmd>` with no global
- * install). When `HAINT_HOOK_CLI` is set, its value is used verbatim as the
- * command prefix instead. This lets a harness that runs `haint init` in a
- * throwaway workspace (the gauntlet temp copy) point the hooks at an already
- * built CLI by absolute path, since the temp copy has no `packages/` tree.
+ * Resolve the entry that hooks and MCP run, in precedence order:
+ *  1. `HAINT_HOOK_CLI` (the gauntlet harness), used verbatim for hooks and
+ *     applied to the MCP entry as well.
+ *  2. Source checkout: the built CLI resolves in the workspace, so keep the
+ *     workspace-relative commands.
+ *  3. Bundle / npx: copy the running bundle (`bundlePath`, normally
+ *     `process.argv[1]`, symlinks resolved) into the protected
+ *     `.haint/bin/haint.mjs` and point everything at it by absolute path.
+ * Throws with a clear message rather than returning an entry that would make
+ * the guard hook fail open.
  */
-function hookCommandPrefix(): string {
-  const override = process.env.HAINT_HOOK_CLI;
-  if (override && override.trim().length > 0) {
-    return override.trim();
+export function resolveHaintEntry(
+  workspaceRoot: string,
+  bundlePath: string | undefined = process.argv[1],
+): HaintEntry {
+  const override = process.env.HAINT_HOOK_CLI?.trim();
+  if (override) {
+    const m = /^node\s+(.+)$/.exec(override);
+    if (m?.[1]) {
+      return {
+        hookPrefix: override,
+        mcpCommand: "node",
+        mcpArgs: [unquote(m[1]), "mcp"],
+      };
+    }
+    return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
   }
-  return CLI_ENTRY;
+
+  if (existsSync(join(workspaceRoot, SOURCE_CLI))) {
+    return {
+      hookPrefix: `node ${SOURCE_CLI}`,
+      mcpCommand: "node",
+      mcpArgs: [SOURCE_MCP],
+    };
+  }
+
+  const help =
+    "Install Haint from source (see README) so packages/cli/dist/haint.js exists, or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs'.";
+  if (!bundlePath) {
+    throw new Error(`Haint init cannot find its own bundle to install as the hook. ${help}`);
+  }
+  let source: string;
+  try {
+    source = realpathSync(resolve(bundlePath));
+    if (!statSync(source).isFile()) {
+      throw new Error("not a file");
+    }
+  } catch {
+    throw new Error(`Haint init cannot read the running bundle at "${bundlePath}". ${help}`);
+  }
+  const ext = extname(source).toLowerCase();
+  if (ext !== ".mjs" && ext !== ".cjs") {
+    throw new Error(
+      `Haint init is running from "${source}", which is not the single-file bundle, so it cannot be copied into the workspace. ${help}`,
+    );
+  }
+  const target = join(workspaceRoot, BUNDLE_COPY);
+  try {
+    ensureDirFor(target);
+    copyFileSync(source, target);
+  } catch (err) {
+    throw new Error(
+      `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`,
+    );
+  }
+  const abs = toForwardSlashes(isAbsolute(target) ? target : resolve(target));
+  return {
+    hookPrefix: `node "${abs}"`,
+    mcpCommand: "node",
+    mcpArgs: [abs, "mcp"],
+  };
 }
 
 /**
@@ -53,10 +131,14 @@ function hookCommandPrefix(): string {
  * is written only when `candles` is true, because SessionStart does not fire
  * in headless runs. Returns the workspace-relative paths written.
  */
-export function writeHookFiles(workspaceRoot: string, candles: boolean): string[] {
+export function writeHookFiles(
+  workspaceRoot: string,
+  candles: boolean,
+  entry: HaintEntry = resolveHaintEntry(workspaceRoot),
+): string[] {
   const dir = join(workspaceRoot, ".kiro", "hooks");
   const written: string[] = [];
-  const prefix = hookCommandPrefix();
+  const prefix = entry.hookPrefix;
 
   const files: Array<[string, HookFile]> = [
     [
@@ -111,7 +193,10 @@ export function writeHookFiles(workspaceRoot: string, candles: boolean): string[
  * Merge the `haint` MCP server entry into `.kiro/settings/mcp.json` without
  * removing any pre-existing server entries (R1.5). Returns true if changed.
  */
-export function mergeMcpConfig(workspaceRoot: string): boolean {
+export function mergeMcpConfig(
+  workspaceRoot: string,
+  entry: HaintEntry = resolveHaintEntry(workspaceRoot),
+): boolean {
   const file = join(workspaceRoot, ".kiro", "settings", "mcp.json");
   let config: { mcpServers?: Record<string, unknown> } = {};
   if (existsSync(file)) {
@@ -126,8 +211,8 @@ export function mergeMcpConfig(workspaceRoot: string): boolean {
   }
   const servers = config.mcpServers as Record<string, unknown>;
   const desired = {
-    command: "node",
-    args: ["packages/mcp/dist/index.js"],
+    command: entry.mcpCommand,
+    args: entry.mcpArgs,
     disabled: false,
     // haint_hauntings stays off this list until a human reviews its output.
     autoApprove: ["haint_check"],

@@ -29,9 +29,14 @@ function main(argv: string[]): number {
   switch (command) {
     case "init": {
       const candles = rest.includes("--candles");
-      const result = runInit({ workspaceRoot: process.cwd(), candles });
-      process.stdout.write(`${result.message}\n`);
-      return 0;
+      try {
+        const result = runInit({ workspaceRoot: process.cwd(), candles });
+        process.stdout.write(`${result.message}\n`);
+        return 0;
+      } catch (err) {
+        process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+        return 1;
+      }
     }
     case "guard":
       // PreToolUse hook entry. Prints nothing on stdout on exit 0.

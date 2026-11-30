@@ -15,7 +15,7 @@ import {
 } from "@haint/core";
 import { scanEnvFiles } from "../env-scan.js";
 import { ensureGitignore } from "../gitignore.js";
-import { mergeMcpConfig, writeHookFiles } from "../kiro-config.js";
+import { mergeMcpConfig, resolveHaintEntry, writeHookFiles } from "../kiro-config.js";
 import {
   ensureDirFor,
   haintDir,
@@ -30,6 +30,8 @@ export interface InitOptions {
   /** Injected for tests; defaults to crypto-backed RNG. */
   rng?: Rng;
   now?: () => string;
+  /** Path of the running bundle; defaults to `process.argv[1]`. */
+  bundlePath?: string;
 }
 
 export interface InitResult {
@@ -86,6 +88,9 @@ export function runInit(options: InitOptions): InitResult {
     };
   }
 
+  // Resolve a trusted hook entry first so a failure leaves nothing half-written.
+  const entry = resolveHaintEntry(workspaceRoot, options.bundlePath ?? process.argv[1]);
+
   const createdAt = now();
   const wards: Ward[] = [];
   const gitignorePaths: string[] = [".haint/"];
@@ -138,8 +143,8 @@ export function runInit(options: InitOptions): InitResult {
   ensureGitignore(workspaceRoot, gitignorePaths);
 
   // 5. Write hook JSON files and merge mcp.json.
-  writeHookFiles(workspaceRoot, options.candles ?? false);
-  mergeMcpConfig(workspaceRoot);
+  writeHookFiles(workspaceRoot, options.candles ?? false, entry);
+  mergeMcpConfig(workspaceRoot, entry);
 
   const decoyCount = wards.filter((w) => w.type === "decoy").length;
   const guardedCount = wards.filter((w) => w.type === "guarded").length;

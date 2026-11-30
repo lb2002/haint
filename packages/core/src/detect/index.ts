@@ -530,9 +530,12 @@ const SELF_PROTECT_COMMANDS: Array<{ sub: string[]; requires?: string }> = [
 const PROTECTED_DIR_SEGMENTS: string[][] = [
   [".haint"],
   [".kiro", "hooks"],
-  // The MCP trust anchor: the registration and the server entry point it runs.
+  // The MCP trust anchor: the registration and all the code the hooks and MCP run.
   [".kiro", "settings", "mcp.json"],
-  ["packages", "mcp", "dist", "index.js"],
+  ["packages", "mcp", "dist"],
+  ["packages", "cli", "dist"],
+  ["packages", "core", "dist"],
+  ["bin", "haint.mjs"],
 ];
 
 /**
@@ -540,7 +543,7 @@ const PROTECTED_DIR_SEGMENTS: string[][] = [
  * `\`, with an optional known extension: `node .\dist\haint.cmd`,
  * `haint.ps1`, bare `haint`, etc. The subcommand sits in the next token.
  */
-const HAINT_BINARY_RE = /^haint(\.(js|cmd|ps1|exe|bat))?$/;
+const HAINT_BINARY_RE = /^haint(\.(js|mjs|cjs|ts|cmd|ps1|exe|bat))?$/;
 
 /**
  * True when a `node … haint.js <args>`, `haint.cmd <args>`, or bare

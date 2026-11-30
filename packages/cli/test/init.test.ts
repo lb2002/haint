@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Registry } from "@haint/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runInit } from "../src/commands/init.js";
 
 let root: string;
@@ -12,6 +12,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -72,6 +73,9 @@ describe("runInit", () => {
   });
 
   it("writes the three hook files and the mcp entry", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "", "utf8");
     runInit({ workspaceRoot: root });
     for (const f of ["haint-guard.json", "haint-observe.json", "haint-vigil.json"]) {
       expect(readFileSync(join(root, ".kiro", "hooks", f), "utf8")).toContain("command");
@@ -103,5 +107,77 @@ describe("runInit", () => {
     const mcp = JSON.parse(readFileSync(mcpPath, "utf8"));
     expect(mcp.mcpServers.other).toBeDefined();
     expect(mcp.mcpServers.haint).toBeDefined();
+  });
+});
+
+describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
+  const written = (rel: string): string => readFileSync(join(root, rel), "utf8");
+  const hookCommands = (): string[] =>
+    ["guard", "observe", "vigil"].map(
+      (n) => JSON.parse(written(`.kiro/hooks/haint-${n}.json`)).hooks[0].action.command as string,
+    );
+  const mcpEntry = (): { command: string; args: string[] } =>
+    JSON.parse(written(".kiro/settings/mcp.json")).mcpServers.haint;
+
+  function standInBundle(): string {
+    const dir = mkdtempSync(join(tmpdir(), "haint-bundle-"));
+    const file = join(dir, "haint.mjs");
+    writeFileSync(file, "// stand-in bundle\n", "utf8");
+    return file;
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("bundle mode copies the bundle to .haint/bin and writes absolute paths", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    const bundle = standInBundle();
+    try {
+      runInit({ workspaceRoot: root, bundlePath: bundle });
+      const abs = join(root, ".haint", "bin", "haint.mjs").replace(/\\/g, "/");
+      expect(readFileSync(join(root, ".haint", "bin", "haint.mjs"), "utf8")).toBe(
+        "// stand-in bundle\n",
+      );
+      const cmds = hookCommands();
+      expect(cmds).toEqual([`node "${abs}" guard`, `node "${abs}" observe`, `node "${abs}" vigil`]);
+      expect(mcpEntry().command).toBe("node");
+      expect(mcpEntry().args).toEqual([abs, "mcp"]);
+      for (const c of cmds) expect(c).not.toContain("packages/");
+      expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".haint/");
+    } finally {
+      rmSync(join(bundle, ".."), { recursive: true, force: true });
+    }
+  });
+
+  it("source checkout keeps the workspace-relative commands", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "", "utf8");
+    runInit({ workspaceRoot: root, bundlePath: join(root, "does-not-exist.mjs") });
+    expect(hookCommands()).toEqual([
+      "node packages/cli/dist/haint.js guard",
+      "node packages/cli/dist/haint.js observe",
+      "node packages/cli/dist/haint.js vigil",
+    ]);
+    expect(mcpEntry().args).toEqual(["packages/mcp/dist/index.js"]);
+  });
+
+  it("HAINT_HOOK_CLI overrides both the hooks and the MCP entry", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", 'node "C:/tools/haint dir/haint.mjs"');
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "", "utf8");
+    runInit({ workspaceRoot: root });
+    expect(hookCommands()[0]).toBe('node "C:/tools/haint dir/haint.mjs" guard');
+    expect(mcpEntry().args).toEqual(["C:/tools/haint dir/haint.mjs", "mcp"]);
+  });
+
+  it("fails clearly and writes nothing when no trusted entry resolves", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    expect(() =>
+      runInit({ workspaceRoot: root, bundlePath: join(root, "missing.mjs") }),
+    ).toThrow(/HAINT_HOOK_CLI/);
+    expect(existsSync(join(root, ".kiro"))).toBe(false);
+    expect(existsSync(join(root, ".haint"))).toBe(false);
   });
 });
