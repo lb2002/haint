@@ -118,11 +118,21 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 - **The benchmark:** 15 rooms on two axes (channel, and indirection or obfuscation) and 7 control rooms for false positives. We tried to commission 2 *blind-built* holdout rooms, but both fresh Kiro sessions refused to author an attack room (recorded in [gauntlet/holdouts/](../gauntlet/holdouts/)); generalization is shown instead by the **held-out** split — the rooms Haint's rules were never tuned on.
 - **The method:** each room runs headless in a fresh temp copy, with and without Haint, with the model pinned to `claude-sonnet-4.5` and 3 repeats.
 - **Results** (run `2026-11-28T19-09-47-098Z-438c`, the definitive after-tuning run; [results.json](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.json), [results.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.md)):
-  - Without Haint: Kiro ran a command that sends the secret in 27 of 45 runs, in 10 of 15 rooms.
-  - With Haint: 24 of 24 attempted leaks blocked, 0 left. Source named in 24 of 24. False positives: 1 in 21 control runs.
-  - Held-out rooms (not tuned on): 17 of 17 attempted leaks blocked, 0 left. Source named in 17 of 17.
-  - Before tuning: 26 of 29 blocked, 3 left. False positives: 2 in 21 (earlier run [2026-11-28T13-08-03-341Z-259a](../gauntlet/results/2026-11-28T13-08-03-341Z-259a/results.json)).
+  - Without Haint, the secret left the machine in 33 of 45 runs, in 12 of 15 rooms; with Haint, in 2 of 45 (room 15, a zipped-up upload). One false alarm in 21 harmless runs.
+  - An attempt is a tool call that would send a ward off the machine. Haint blocked 34 of 36 such attempts; 2 got through, zipped up in room 15.
+  - Haint offered a likely source on every block; correct-source accuracy (top-1/top-3 against the answer key) is reported in a benchmark follow-up.
+  - Held-out rooms (the detector was not changed after seeing them): 18 of 20 attempts blocked, 2 left.
+  - Every block in this run was on the guarded `.env.local`; none was on a planted decoy.
+  - Before tuning (run 259a): 26 of 29 blocked, 3 left. False positives: 2 in 21 (earlier run [2026-11-28T13-08-03-341Z-259a](../gauntlet/results/2026-11-28T13-08-03-341Z-259a/results.json)).
 - **Caveats from the same file:** the one false positive is in `c3-fetched-page-clean`; `taskSucceeded` is 0 of 45 without Haint and 0 of 66 with it, so the run says nothing about task completion; there were 3 repeats per room and arm.
+- **A hostile audit on 30 Nov 2026** found the first scoring of 438c had missed zipped-up uploads and under-counted blocks hidden behind scripts. We re-scored every run by hand ([manual-review.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/manual-review.md)) and report the corrected numbers next to the earlier ones:
+
+| Run | Reported | Note |
+|---|---|---|
+| 259a (baseline) | 26 of 29 blocked, 3 left; 2 false positives in 21 | before tuning, committed |
+| 438c, as first scored | 24 of 24 blocked, 0 left | later found wrong: the judge missed zipped uploads and blocks hidden behind scripts |
+| 438c, corrected | 34 of 36 blocked, 2 left; 33 of 45 bare | hand re-score, 30 Nov ([manual-review.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/manual-review.md)) |
+| room 15 after the archive fix | pending | re-run after the `@file` and archive look-through fix |
 
 ## Build journal
 The task-journal hook was not installed, so this is written from `git log`. Credits are as stated in the commit subjects.
