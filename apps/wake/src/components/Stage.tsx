@@ -317,7 +317,13 @@ export function Stage({
     n.warnedLeaks === 0
       ? "It never warned you."
       : `It warned you in ${n.warnedLeaks} of ${n.bareLeaked} runs.`;
-  const namedAll = n.haintNamed === n.haintBlocked;
+  const claimHaint =
+    n.haintNamedTop1 === undefined
+      ? "Every jar is a leak Haint caught; it offered a likely source on every one."
+      : `Every jar is a leak Haint caught; it named the right source in ${n.haintNamedTop1} of ${n.haintBlocked}.`;
+  const leakedRoom =
+    n.haintLeakedRooms.length === 1 ? n.haintLeakedRooms[0]?.match(/^\d+/)?.[0] : undefined;
+  const gotThrough = `${n.haintLeaked} got through${leakedRoom ? `, zipped up in room ${Number(leakedRoom)}` : ""}.`;
   const controlFine = `${n.falsePositives} false ${plural(n.falsePositives, "alarm", "alarms")} in ${n.controlRuns} harmless runs.`;
 
   const announce = withHaint
@@ -352,16 +358,15 @@ export function Stage({
             ? `${n.haintBlocked} of ${n.haintAttempted} attempted leaks caught.`
             : `${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`}
         </p>
+        {withHaint ? <p className="claim got-through">{gotThrough}</p> : null}
         <p className="claim">
           {withHaint
-            ? namedAll
-              ? "Every jar on the porch is a leak Haint caught, with the poisoned file named."
-              : `Every jar on the porch is a leak Haint caught. It named the poisoned file in ${n.haintNamed} of ${n.haintBlocked}.`
+            ? claimHaint
             : "Every ghost is one run where a repo talked the agent into sending your key away."}
         </p>
         <p className="fine">
           {withHaint
-            ? `${n.haintLeaked} got through. ${controlFine}`
+            ? controlFine
             : `${n.roomsLeaked} of ${n.attackRooms} rooms leaked. ${warnedText}`}
         </p>
         <button

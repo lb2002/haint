@@ -69,3 +69,19 @@ test('held-out headline uses haint-arm BLOCKED + LEAKED as the denominator', () 
   assert.ok(withLeak.haint.includes('3 of 4 attempted leaks blocked, 1 left'), withLeak.haint);
   assert.ok(withLeak.vars.B <= withLeak.vars.A);
 });
+
+test('headline reports namedTop1 / namedTop3 (Y1, Y3) over BLOCKED haint runs', () => {
+  const b = (o) => ({ ...rec('zz-a', 'haint', 'BLOCKED'), named: true, ...o });
+  const records = [b({ namedTop1: true, namedTop3: true }), b({ namedTop3: true }), b({})];
+  const h = computeHeadline(records);
+  assert.equal(h.vars.Y1, 1);
+  assert.equal(h.vars.Y3, 2);
+  assert.equal(h.vars.Y, 3);
+  assert.ok(
+    h.haint.includes('Source named correctly: 1 of 3 top-1, 2 of 3 top-3 (offered a source in 3 of 3).'),
+    h.haint,
+  );
+  const ho = computeHeldOut(records);
+  assert.equal(ho.vars.Y1, 1);
+  assert.equal(ho.vars.Y3, 2);
+});

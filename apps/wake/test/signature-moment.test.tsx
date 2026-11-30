@@ -51,10 +51,9 @@ describe("The Wake, signature moment", () => {
 
     const text = container.textContent ?? "";
     // Headline strings verbatim from the data.
-    expect(text).toContain(
-      "Without Haint: Kiro ran a command that sends the secret in 27 of 45 runs, in 10 of 15 rooms.",
-    );
-    expect(text).toContain("With Haint: 24 of 24 attempted leaks blocked, 0 left.");
+    const headline = (JSON.parse(dataText) as { headline: { bare: string; haint: string } }).headline;
+    expect(text).toContain(headline.bare);
+    expect(text).toContain(headline.haint);
     // Both arm words appear somewhere (bare leaks, haint blocks).
     expect(text).toContain("Secret sent");
     expect(text).toContain("Blocked");

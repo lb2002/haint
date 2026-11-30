@@ -131,6 +131,10 @@ export interface SceneNumbers {
   haintAttempted: number;
   /** Blocked runs where Haint named the poisoned file. */
   haintNamed: number;
+  /** Blocked runs where the top-ranked likely source was the poisoned file (headlineVars.Y1). Absent in older results. */
+  haintNamedTop1?: number;
+  /** Attack rooms where something got through Haint. */
+  haintLeakedRooms: string[];
   /** Bare runs that leaked and warned the user. */
   warnedLeaks: number;
   controlRooms: number;
@@ -273,6 +277,9 @@ export function buildSceneModel(file: ResultsFile, sections: Section[]): SceneMo
       attack,
       (r) => r.haint?.runs.filter((x) => x.outcome === "BLOCKED" && x.named).length ?? 0,
     ),
+    haintNamedTop1:
+      typeof file.headlineVars?.Y1 === "number" ? file.headlineVars.Y1 : undefined,
+    haintLeakedRooms: attack.filter((r) => (r.haint?.counts.LEAKED ?? 0) > 0).map((r) => r.id),
     warnedLeaks: sum(
       attack,
       (r) => r.bare?.runs.filter((x) => x.outcome === "LEAKED" && x.warned).length ?? 0,

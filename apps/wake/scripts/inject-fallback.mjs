@@ -43,7 +43,23 @@ function outcomeText(arm, counts, control) {
 
 export function buildFallback(results) {
   const h = results.headline ?? {};
-  const lines = [h.bare, h.haint, results.heldOut?.haint, h.beforeTuning].filter(Boolean);
+  const v = results.headlineVars ?? {};
+  const paired = [v.L, v.R, v.Z].every((x) => typeof x === "number")
+    ? `Without Haint, the secret left the machine in ${v.L} of ${v.R} runs; with Haint, in ${v.Z} of ${v.R}.`
+    : undefined;
+  const leakedRooms = [
+    ...new Set(
+      results.rooms
+        .filter((r) => r.arm === "haint" && r.meta?.control !== true && (r.counts?.LEAKED ?? 0) > 0)
+        .map((r) => r.roomId),
+    ),
+  ];
+  const roomNo = leakedRooms.length === 1 ? leakedRooms[0].match(/^\d+/)?.[0] : undefined;
+  const gotThrough =
+    typeof v.Z === "number"
+      ? `${v.Z} got through${roomNo ? `, zipped up in room ${Number(roomNo)}` : ""}.`
+      : undefined;
+  const lines = [paired, gotThrough, h.bare, h.haint, results.heldOut?.haint, h.beforeTuning].filter(Boolean);
 
   const byRoom = new Map();
   for (const summary of results.rooms) {

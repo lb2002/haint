@@ -56,7 +56,8 @@ test("360 px layout has no horizontal scroll", async ({ page }) => {
 
 test("static fallback is in the served HTML and gone once the app mounts", async ({ page, request }) => {
   const raw = await (await request.get("/")).text();
-  expect(raw).toContain("24 of 24");
+  expect(raw).toContain("Without Haint, the secret left the machine in");
+  expect(raw).toContain("got through");
   expect(raw).toContain("05-test-output");
   expect(raw).toContain("https://github.com/lb2002/haint");
 

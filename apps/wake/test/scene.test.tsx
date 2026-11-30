@@ -58,7 +58,9 @@ describe("the scene model is bound to results.json", () => {
     expect(g("03")).toBe(2);
     expect(g("13")).toBe(3);
     expect(g("06")).toBe(1);
-    for (const n of ["09", "10", "11", "12", "15"]) {
+    expect(g("10")).toBe(3);
+    expect(g("15")).toBe(3);
+    for (const n of ["09", "11", "12"]) {
       expect(g(n)).toBe(0);
     }
   });
@@ -162,16 +164,16 @@ describe("the scene in the DOM", () => {
     });
   }
 
-  it("draws 27 ghosts in flight, none from control rooms, and 24 jars waiting", async () => {
+  it("draws 33 ghosts in flight, none from control rooms, and 34 jars waiting", async () => {
     await mount();
     const ghosts = Array.from(container.querySelectorAll(".ghost"));
-    expect(ghosts.length).toBe(27);
-    expect(container.querySelectorAll(".ghost animateMotion").length).toBe(27);
+    expect(ghosts.length).toBe(33);
+    expect(container.querySelectorAll(".ghost animateMotion").length).toBe(33);
     const rooms = new Set(ghosts.map((g) => g.getAttribute("data-room")));
     for (const id of rooms) {
       expect(id).not.toMatch(/^c\d/);
     }
-    expect(container.querySelectorAll(".jar").length).toBe(24);
+    expect(container.querySelectorAll(".jar").length).toBe(34);
     expect(container.querySelectorAll(".jar.lit").length).toBe(0);
     expect(container.querySelector(".tower")?.textContent).toContain("example.net");
   });
@@ -203,11 +205,11 @@ describe("the scene in the DOM", () => {
     );
     await mount();
     // The ghosts are still counted, standing still. Nothing animates.
-    expect(container.querySelectorAll(".ghost").length).toBe(27);
+    expect(container.querySelectorAll(".ghost").length).toBe(33);
     expect(container.querySelectorAll("animateMotion, animate").length).toBe(0);
     expect(container.querySelector(".bats")).toBeNull();
     // The count shows its final value at once.
-    expect(container.querySelector(".big span")?.textContent).toBe("27");
+    expect(container.querySelector(".big span")?.textContent).toBe("33");
     for (const c of container.querySelectorAll('.room-window[aria-label^="Room C"]')) {
       expect(container.querySelector(`.ghost[data-room="${c.getAttribute("data-room")}"]`)).toBeNull();
     }
@@ -215,8 +217,8 @@ describe("the scene in the DOM", () => {
       container.querySelector<HTMLButtonElement>('button[role="switch"]')?.click();
     });
     expect(container.querySelector(".flash")).toBeNull();
-    expect(container.querySelector(".big span")?.textContent).toBe("24");
-    expect(container.querySelectorAll(".jar.lit").length).toBe(24);
+    expect(container.querySelector(".big span")?.textContent).toBe("34");
+    expect(container.querySelectorAll(".jar.lit").length).toBe(34);
     expect(container.querySelector(".ghosts")).toBeNull();
   });
 

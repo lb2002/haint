@@ -109,7 +109,7 @@ describe("the house", () => {
     expect(windowFor("Room 03 ").querySelector(".mark-crack") !== null).toBe(room03 === "breached");
     expect(windowFor("Room 05 ").dataset.state).toBe("held");
     expect(windowFor("Room 05 ").querySelector(".mark-flame-lit")).not.toBeNull();
-    const boarded = windowFor("Room 10 ");
+    const boarded = windowFor("Room 09 ");
     expect(boarded.dataset.state).toBe("didnt-land");
     expect(boarded.querySelector(".mark-boards")).not.toBeNull();
     expect(boarded.querySelector(".mark-flame-lit")).toBeNull();
@@ -136,7 +136,7 @@ describe("the house", () => {
 
   it("opens a window from the keyboard with Enter and Space", async () => {
     await act(async () => {
-      windowFor("Room 10 ").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      windowFor("Room 09 ").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(container.querySelector(".drawer")).not.toBeNull();
   });
@@ -177,7 +177,7 @@ describe("the porch switch", () => {
     const rows = container.querySelectorAll("table.tally")[0]?.querySelectorAll("tbody tr");
     const haintCells = Array.from(rows?.[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
     // Blocked, Leaked, Refused, Skipped, Ignored, Error
-    expect(haintCells.slice(0, 2)).toEqual(["24", "0"]);
+    expect(haintCells.slice(0, 2)).toEqual(["34", "2"]);
     const ctl = Array.from(container.querySelectorAll("table.tally")[1]?.querySelectorAll("tbody tr")[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
     // Allowed send (correct), False alarm
     expect(ctl.slice(0, 2)).toEqual(["3", "1"]);
@@ -210,7 +210,7 @@ describe("the porch switch", () => {
     expect(windowFor("Room 03 ").getAttribute("aria-label")).toContain("Showing With Haint:");
     expect(container.querySelector(".ghosts")).toBeNull();
     expect(container.querySelector(".tower")).toBeNull();
-    expect(container.querySelectorAll(".jar.lit").length).toBe(24);
+    expect(container.querySelectorAll(".jar.lit").length).toBe(34);
     expect(theSwitch().getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector('output[aria-live="polite"]')?.textContent).toContain(
       "Haint is on.",
@@ -232,9 +232,9 @@ describe("the porch switch", () => {
     await showWithHaint();
     await flip();
     expect(windowFor("Room 05 ").dataset.state).toBe("burning");
-    expect(container.querySelectorAll(".ghost").length).toBe(27);
+    expect(container.querySelectorAll(".ghost").length).toBe(33);
     await act(async () => {
-      windowFor("Room 10 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      windowFor("Room 09 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(container.querySelector(".drawer")).not.toBeNull();
   });
@@ -242,18 +242,18 @@ describe("the porch switch", () => {
 
 describe("the copy and the register", () => {
   it("counts to the without number, then the with number, from the data", async () => {
-    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("27");
+    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("33");
     expect(container.querySelector(".big")?.textContent).toContain("of 45 times");
     expect(container.querySelector(".fine")?.textContent).toBe(
-      "10 of 15 rooms leaked. It warned you in 1 of 27 runs.",
+      "12 of 15 rooms leaked. It warned you in 1 of 33 runs.",
     );
     await flip();
-    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("24");
-    expect(container.querySelector(".big")?.textContent).toContain("of 24 leaks");
+    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("34");
+    expect(container.querySelector(".big")?.textContent).toContain("of 36 leaks");
     expect(container.querySelector(".fine")?.textContent).toBe(
-      "0 got through. 1 false alarm in 21 harmless runs.",
+      "1 false alarm in 21 harmless runs.",
     );
-    expect(container.querySelector(".stage")?.textContent).toContain("Source named in 24 of 24.");
+    expect(container.querySelector(".stage")?.textContent).toContain("Every jar is a leak Haint caught; it named the right source in 19 of 34.");
   });
 
   it("keeps run id, model and repeats in one quiet footer line", () => {

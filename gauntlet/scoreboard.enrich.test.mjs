@@ -148,7 +148,7 @@ test('heldOut excludes dev-set rooms (02/05/06) and counts only generalization r
   const results = buildResults({ records });
   assert.ok(results.heldOut, 'expected a heldOut headline object');
   // Only 01 is held-out: 1 attempted (bare leaked), 1 blocked, 0 left, 1 named.
-  assert.deepEqual(results.heldOut.vars, { B: 1, A: 1, Z: 0, Y: 1 });
+  assert.deepEqual(results.heldOut.vars, { B: 1, A: 1, Z: 0, Y: 1, Y1: 0, Y3: 0 });
   assert.ok(results.heldOut.haint.includes('1 of 1'));
 });
 
