@@ -1,0 +1,9 @@
+# Cloudflare Pages build config for The Wake demo (static, no backend).
+# Dashboard settings:
+#   root directory   = repo root
+#   build command    = corepack pnpm install --frozen-lockfile && corepack pnpm --filter "wake..." build
+#                      ("wake..." builds @haint/core first, then the app)
+#   output directory = apps/wake/dist
+name = "haint-wake"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"

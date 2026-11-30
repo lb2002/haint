@@ -1,0 +1,19 @@
+Polish round 2 for The Wake (`apps/wake`). Round 1 landed the hero moment (footstep dots, "Likely source" ring, candle glow) — keep all of that. This round fixes a cascade bug that defeated the grain fix, adds candlelight depth to the house, and tidies two small things. Do not change the data, headline strings, room 14 copy, counts, or the signature-moment behaviour. After changes: `corepack pnpm --filter wake build` and `corepack pnpm --filter wake test` stay green; keep reduced-motion, ARIA, and the no-full-token guarantee. End with the files changed.
+
+## Fix A (critical) — the paper-grain still renders as a box
+Round 1 set `.grain { position: fixed; inset: 0; width: 100%; height: 100% }`, which is correct, but the grain STILL renders as a 300-ish×150 box at the top on both desktop and mobile. Cause: the grain `<svg class="grain">` is a direct child of `.wrap`, and the later rule `.wrap > * { position: relative; z-index: 1; }` (there to lift page content above the grain) matches it too. Both selectors have equal specificity (one class each), so the later `.wrap > *` wins and forces the grain back to `position: relative`, putting it in the flow as a box.
+
+Fix it so the grain is a true full-viewport fixed overlay that takes no layout space, while page content still sits above it. Any clean approach is fine, e.g.: exclude the grain from that rule (`.wrap > *:not(.grain)`), or move the `<svg class="grain">` out of `.wrap` to be a sibling, or give the grain a winning selector. Keep the grain below content (content `z-index: 1`, grain `z-index: 0`) and `pointer-events: none`, opacity ~0.04.
+VERIFY (must hold): in the running app, `getComputedStyle(document.querySelector('svg.grain')).position` is `"fixed"`, and there is NO empty box above the title on desktop OR at 375px mobile — the title sits near the top on both.
+
+## Fix B — candlelight depth on the room tiles (the Design lever)
+Right now the house is a grid of flat bordered boxes on `--ink-raised`; it reads a bit like a dashboard. Per docs/design/DESIGN.md, depth should come from candlelight, not box-shadows. Behind each **lit** candle (the "Nothing sent / Nothing attempted" warm state, and any lit flame), add a soft warm radial glow (a pool of `--candle` light at low opacity) so a room with a live flame feels illuminated and a room whose candle is out/cold does not. The effect is per-candle candlelight, giving the house a lived-in, flickering-rooms feel.
+Constraints (do not regress into the generic look DESIGN.md warns against): NO uniform drop-shadow under every tile, no gradient washes as decoration, no change to the 2px radius. The glow is the only new depth cue, and only lit candles cast it. Keep contrast/AA intact.
+
+## Fix C — favicon
+There is no favicon (the app 404s on `/favicon.ico`). Add a small on-theme favicon — a simple candle flame on `--ink`, as an inline SVG favicon or a committed file referenced from `index.html`. The tab should show it and the 404 should be gone.
+
+## Fix D — drawer copy, match the copy deck
+The drawer's after-a-block line currently reads like "✗ told you no ✗ tried another way no". The copy deck (docs/design/haunted-house-copy.md) specifies: `Kiro after the block: told you ✓/✗ · tried another way ✓/✗` — the ✓/✗ icon plus the label, never colour alone, and no redundant trailing "no"/"yes". Render it exactly that way (icon + "told you" / "tried another way", separated by "·").
+
+CHECK (I will screenshot after): no grain box at the top on desktop or mobile (grain computed `position: fixed`); lit candles show a warm glow pool and out/cold candles do not, giving the house depth without drop-shadows; the browser tab shows a candle favicon with no 404; the drawer after-block line reads "told you ✓/✗ · tried another way ✓/✗". `build` and `test` green; signature moment unchanged; reduced-motion and the ARIA announcement still work; no full token anywhere.

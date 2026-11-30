@@ -1,0 +1,29 @@
+{
+  "name": "wake",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/copy-demo-results.mjs && tsc -b && vite build && node scripts/check-budget.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@haint/core": "workspace:*",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
+    "@playwright/test": "1.49.1",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "happy-dom": "15.11.7",
+    "typescript": "5.7.3",
+    "vite": "5.4.21",
+    "vitest": "2.1.8"
+  }
+}
