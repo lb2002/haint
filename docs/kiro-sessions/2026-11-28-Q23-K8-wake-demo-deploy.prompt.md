@@ -1,0 +1,2 @@
+Execute the-wake tasks 4.2, 6.1, 6.2, 7.2 and 8 (build config only; the account click is Linus's) from .kiro/specs/the-wake/tasks.md, nothing else. The demo uses the newest gauntlet results.json that has both arms. Add the screen-reader text mode for the house (an accessible table of every room's counts). End with the changed files.
+CHECK: corepack pnpm --filter wake build succeeds. The Playwright smoke test passes. axe reports no serious violations.
