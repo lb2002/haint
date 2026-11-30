@@ -77,7 +77,7 @@ describe("runInit", () => {
       expect(readFileSync(join(root, ".kiro", "hooks", f), "utf8")).toContain("command");
     }
     const mcp = JSON.parse(readFileSync(join(root, ".kiro", "settings", "mcp.json"), "utf8"));
-    expect(mcp.mcpServers.haint.args).toContain("packages/mcp/dist/server.js");
+    expect(mcp.mcpServers.haint.args).toContain("packages/mcp/dist/index.js");
   });
 
   it("writes the candles hook only with --candles", () => {

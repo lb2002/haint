@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "haint": {
+      "command": "node",
+      "args": ["packages/mcp/dist/index.js"],
+      "disabled": false,
+      "autoApprove": ["haint_check", "haint_hauntings"]
+    }
+  }
+}

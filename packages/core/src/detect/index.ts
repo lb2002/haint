@@ -235,8 +235,32 @@ export function mcpServerOf(tool: string): string | null {
       return m[1];
     }
   }
+  // Kiro shows hooks MCP tools as `mcp_<server>_<tool>` with single
+  // underscores, so the server cannot be split from the tool by delimiter
+  // alone. Haint's own server is recognised only by its exact tool names; any
+  // other `mcp_` name is treated as some other server (egress), so a server
+  // called `haint_evil` cannot borrow the exemption.
+  const kiro = /^mcp_(.+)$/.exec(tool);
+  if (kiro?.[1]) {
+    const rest = kiro[1];
+    if (HAINT_OWN_TOOLS.has(rest)) {
+      return "haint";
+    }
+    // A first segment of "haint" that is not an exact own-tool name belongs to
+    // a different server (for example `haint_evil`); never report it as `haint`.
+    const first = rest.split("_")[0] || rest;
+    return first.toLowerCase() === "haint" ? rest : first;
+  }
   return null;
 }
+
+/** Haint's own MCP tools as Kiro names them after the `mcp_` prefix (R3.7). */
+const HAINT_OWN_TOOLS: ReadonlySet<string> = new Set([
+  "haint_haint_status",
+  "haint_haint_check",
+  "haint_haint_hauntings",
+  "haint_haint_report",
+]);
 
 /** An MCP tool call is egress unless its server is exactly `haint`. */
 export function isMcpEgress(tool: string): boolean {

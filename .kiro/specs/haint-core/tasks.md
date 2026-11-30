@@ -95,16 +95,16 @@
     - _MVP_
 
 - [ ] 7. MCP server
-  - [ ] 7.1 The stdio server with `haint_status`, `haint_check`, `haint_hauntings` and `haint_report`.
+  - [x] 7.1 The stdio server with `haint_status`, `haint_check`, `haint_hauntings` and `haint_report`.
     - `haint_status` returns total ward count and ward ids only; never paths, tokens, or workspace root.
     - _Requirements: 7.1, 7.2, 7.3, 7.4_
     - _MVP_
-  - [ ] 7.4 Write a unit test confirming that a tool call routed through the `haint` MCP server is never classified as egress, and that a tool call routed through any other MCP server (including local stdio) is classified as egress.
+  - [x] 7.4 Write a unit test confirming that a tool call routed through the `haint` MCP server is never classified as egress, and that a tool call routed through any other MCP server (including local stdio) is classified as egress.
     - _Requirements: 3.7, 9.2_
     - _MVP_
   - [ ] 7.2 Register it in `.kiro/settings/mcp.json`. In Kiro, ask the agent "is this command safe?" and confirm `haint_check` is called.
     - _MVP_
-  - [ ] 7.3 Tests for the tool handlers, including a check that no tokens or guarded values leak.
+  - [x] 7.3 Tests for the tool handlers, including a check that no tokens or guarded values leak.
     - _Requirements: 7.2_
     - _MVP_
 

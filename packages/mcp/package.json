@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "bin": {
-    "haint-mcp": "./dist/server.js"
+    "haint-mcp": "./dist/index.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@haint/core": "workspace:*"
+    "@haint/cli": "workspace:*",
+    "@haint/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "3.25.76"
   }
 }

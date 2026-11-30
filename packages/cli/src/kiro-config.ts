@@ -127,7 +127,9 @@ export function mergeMcpConfig(workspaceRoot: string): boolean {
   const servers = config.mcpServers as Record<string, unknown>;
   const desired = {
     command: "node",
-    args: ["packages/mcp/dist/server.js"],
+    args: ["packages/mcp/dist/index.js"],
+    disabled: false,
+    autoApprove: ["haint_check", "haint_hauntings"],
   };
   if (JSON.stringify(servers.haint) === JSON.stringify(desired)) {
     return false;
