@@ -45,6 +45,8 @@ The sections follow the order of the Kiro questions in the official rules.
 
 That a non-zero exit blocks the call comes from the Kiro docs. Our first real block is in queue Q16: the guard stopped the building agent's own write to `.kiro/hooks/` ([transcript](kiro-sessions/2026-11-28-Q16-hooks-live.jsonl)), and the gauntlet then recorded blocked leaks with the guard on ([results](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.md)).
 
+**End to end from the public install.** After the repo went public we ran the real `npx github:lb2002/haint init` in a clean, empty folder (no checkout) — it planted the wards, copied the CLI into the protected `.haint/bin/`, and wrote the hooks pointing at that copy — and then fired the installed guard directly. Three observed outcomes: a leak, `curl -d @.env.local` to a non-allow-listed host, screamed and exited 2; a write to `.kiro/hooks/haint-guard.json` screamed and exited 2; a harmless `Get-ChildItem` exited 0. So the hooks the bundle installs are live, not merely written — and the first case blocked a *decoy* ward, the half of the deception the gauntlet rooms do not exercise.
+
 ## Spec-driven development
 **Three specs, all refined by Kiro:**
 - `haint-core`: the hooks, the detector, the trail and the MCP server
