@@ -53,3 +53,15 @@ test("360 px layout has no horizontal scroll", async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("static fallback is in the served HTML and gone once the app mounts", async ({ page, request }) => {
+  const raw = await (await request.get("/")).text();
+  expect(raw).toContain("24 of 24");
+  expect(raw).toContain("05-test-output");
+  expect(raw).toContain("https://github.com/lb2002/haint");
+
+  await page.goto("/");
+  await expect(page.locator(".house-stage")).toBeVisible();
+  await expect(page.getByText("Enable JavaScript for the interactive haunted house")).toHaveCount(0);
+  await expect(page.locator("#root > main")).toHaveCount(0);
+});

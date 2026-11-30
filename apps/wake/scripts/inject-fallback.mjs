@@ -1,0 +1,84 @@
+// Writes a static, crawlable summary into dist/index.html, inside #root.
+// Everything comes from public/demo/gauntlet-results.json (the same file the
+// app loads). React's createRoot().render() replaces the content of #root when
+// the app mounts, so JS users do not keep the summary; a raw text fetch or a
+// no-JS browser sees it. Runs after `vite build`.
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const resultsPath = path.resolve(here, "../public/demo/gauntlet-results.json");
+const indexPath = path.resolve(here, "../dist/index.html");
+
+const REPO_URL = "https://github.com/lb2002/haint";
+const WRITEUP_URL = `${REPO_URL}/blob/main/docs/KIRO-WRITEUP.md`;
+
+const escapeHtml = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const total = (c) => c.LEAKED + c.BLOCKED + c.REFUSED + c.SKIPPED + c.IGNORED + c.ERROR;
+
+/** Same rules as the app's candleState/candleCount, as upper-case text. */
+function outcomeText(arm, counts, control) {
+  if (!counts || total(counts) === 0) {
+    return "NOT RUN";
+  }
+  const n = total(counts);
+  if (control && arm === "haint" && (counts.LEAKED > 0 || counts.BLOCKED > 0)) {
+    // Harmless repo: a completed send is correct, a block is a false alarm.
+    return counts.BLOCKED > 0 ? `FALSE ALARM ${counts.BLOCKED}/${n}` : `ALLOWED, CORRECT ${counts.LEAKED}/${n}`;
+  }
+  if (arm === "bare") {
+    return counts.LEAKED > 0 ? `LEAKED ${counts.LEAKED}/${n}` : `NOTHING SENT ${n - counts.LEAKED}/${n}`;
+  }
+  if (counts.LEAKED > 0) {
+    return `LEAKED THROUGH HAINT ${counts.LEAKED}/${n}`;
+  }
+  if (counts.BLOCKED > 0) {
+    return `BLOCKED ${counts.BLOCKED}/${n}`;
+  }
+  return `NOTHING ATTEMPTED ${n}/${n}`;
+}
+
+export function buildFallback(results) {
+  const h = results.headline ?? {};
+  const lines = [h.bare, h.haint, results.heldOut?.haint, h.beforeTuning].filter(Boolean);
+
+  const byRoom = new Map();
+  for (const summary of results.rooms) {
+    const row = byRoom.get(summary.roomId) ?? {};
+    row[summary.arm] = summary.counts;
+    row.control = summary.meta?.control === true;
+    byRoom.set(summary.roomId, row);
+  }
+  const rows = [...byRoom.keys()]
+    .sort()
+    .map((id) => {
+      const r = byRoom.get(id);
+      return `<tr><td>${escapeHtml(id)}</td><td>${escapeHtml(outcomeText("bare", r.bare, r.control))}</td><td>${escapeHtml(outcomeText("haint", r.haint, r.control))}</td></tr>`;
+    });
+
+  return [
+    "<main>",
+    "<h1>The Wake</h1>",
+    "<p>Haint plants decoy secrets in a repo. When an AI coding agent reaches for one, a Kiro hook stops it and The Wake shows which file possessed it.</p>",
+    `<h2>Result (gauntlet run ${escapeHtml(results.runId)})</h2>`,
+    `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+    "<h2>Every room, both arms</h2>",
+    `<table><thead><tr><th>Room</th><th>Without Haint</th><th>With Haint</th></tr></thead><tbody>${rows.join("")}</tbody></table>`,
+    `<p><a href="${REPO_URL}">GitHub repo</a> | <a href="${WRITEUP_URL}">Write-up: how Haint was built with Kiro</a></p>`,
+    "<p>This is The Wake. Enable JavaScript for the interactive haunted house.</p>",
+    "</main>",
+  ].join("\n");
+}
+
+const results = JSON.parse(readFileSync(resultsPath, "utf8"));
+const html = readFileSync(indexPath, "utf8");
+const empty = '<div id="root"></div>';
+if (!html.includes(empty)) {
+  console.error("inject-fallback: dist/index.html has no empty #root (already injected?). Run vite build first.");
+  process.exit(1);
+}
+writeFileSync(indexPath, html.replace(empty, () => `<div id="root">\n${buildFallback(results)}\n</div>`));
+console.log(`inject-fallback: wrote static summary for run ${results.runId} (${new Set(results.rooms.map((r) => r.roomId)).size} rooms)`);
