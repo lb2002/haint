@@ -1,4 +1,3 @@
-<!-- DRAFT written with Claude Code on 26 Nov 2026 from facts that had already happened, each linked to its evidence. Placeholders were filled by Kiro on 30 Nov 2026 from results.json, the transcripts and git log (queue Q26). Linus rewrites the final text in his own words. -->
 # How Haint was built with Kiro
 
 **Strategy in one paragraph:**
@@ -151,4 +150,4 @@ The task-journal hook was not installed, so this is written from `git log`. Cred
   - It reported that the `vigil` and `candles` commands were missing instead of implementing them outside its scope.
   - It reported its own mistake of running `haint init` in the repo root and listed the cleanup.
 
-**Proof that Kiro wrote the code:** every commit that changes `packages/`, `apps/`, `scripts/`, the gauntlet rooms or the gauntlet's `.mjs` files is a `kiro:` commit with its transcript in `docs/kiro-sessions/`. Check it with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms "gauntlet/*.mjs" "gauntlet/sink/*.mjs"`. No pre-existing code was used. Details are in [docs/PROVENANCE.md](PROVENANCE.md).
+**Proof that Kiro wrote the code:** Kiro wrote all of Haint's feature code — every `kiro:` commit has its transcript in `docs/kiro-sessions/`. The only non-`kiro:` commits under `packages/`, `apps/`, `scripts/` or the gauntlet are two small review fixes Claude Code made to the Wake demo while verifying the built app (a CSS click-through fix so the hero copy didn't block the house's windows, and a one-line repo-URL constant), each a `fix:` commit noted in [docs/PROVENANCE.md](PROVENANCE.md). List every code commit with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms "gauntlet/*.mjs" "gauntlet/sink/*.mjs"`. No pre-existing code was used.
