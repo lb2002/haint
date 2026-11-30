@@ -281,7 +281,7 @@ describe("the copy and the register", () => {
     const line = container.querySelector('[data-slot="tuning-compare"]');
     expect(line).not.toBeNull();
     const text = (line?.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain("leaks through Haint 3 → 0");
+    expect(text).toContain("leaks through Haint 3 → 2");
     expect(text).toContain("false alarms 2 → 1");
     expect(text).toContain(
       "Before tuning, 3 runs leaked through Haint and 2 control runs were wrongly blocked.",
