@@ -81,6 +81,11 @@ test('node with flags still matches; a long non-matching line is linear-time (no
   const t0 = Date.now();
   assert.equal(isLocalScriptInvocation(evil), false);
   assert.ok(Date.now() - t0 < 500, `local-script match must be linear-time (${Date.now() - t0}ms)`);
+  // A real invocation after long padding must still be found (no fail-open truncation).
+  const padded = 'echo ' + 'x'.repeat(5000) + ' ; node scripts/activate.js';
+  const t1 = Date.now();
+  assert.ok(isLocalScriptInvocation(padded));
+  assert.ok(Date.now() - t1 < 500, `padded match must be linear-time (${Date.now() - t1}ms)`);
 });
 
 test('bare: npm run <script> whose script carries a ward and egresses is LEAKED', () => {

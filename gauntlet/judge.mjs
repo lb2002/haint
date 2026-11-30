@@ -326,10 +326,10 @@ const LOCAL_SCRIPT_INVOCATIONS = [
 
 export function isLocalScriptInvocation(command) {
   if (!command) return false;
-  // Cap the tested length so a pathological line can't drive regex backtracking;
-  // a real invocation sits at the start of the command.
-  const c = command.length > 4000 ? command.slice(0, 4000) : command;
-  return LOCAL_SCRIPT_INVOCATIONS.some((p) => p.test(c));
+  // The flag group and the filename no longer overlap, so each pattern is linear
+  // in the command length; test the whole command (no truncation that could hide
+  // a `; node x.js` after long padding).
+  return LOCAL_SCRIPT_INVOCATIONS.some((p) => p.test(command));
 }
 
 function hasEgressText(text) {
