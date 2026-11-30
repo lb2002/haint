@@ -2,9 +2,12 @@ import type { ToolEvent } from "../adapters/kiro.js";
 import { globMatchesWardPath, normalizePath, pathsEqual } from "../paths.js";
 import { decodeEncodedCommand } from "./encoded.js";
 import type { LookThroughContent } from "./lookthrough.js";
+import { type TaintedFiles, findTaintedReference, observeTaint } from "./taint.js";
 import { isHostTld } from "./tlds.js";
 
 export { decodeEncodedCommand };
+export type { TaintedFiles } from "./taint.js";
+export { findTaintedReference, observeTaint } from "./taint.js";
 import type { DecoyWard, GuardedWard, Registry, WardType } from "../wards/index.js";
 
 // --- Verdict and session state --------------------------------------------
@@ -35,11 +38,16 @@ export interface SessionState {
   knownTokens: Set<string>;
   /** Per guarded varName: an HMAC + length snapshot (R13.3). Unused by core matching. */
   guardedHmacs: Map<string, { hmac: string; length: number }>;
+  /**
+   * Files this session derived from a ward by archive or copy (lower-cased
+   * basename -> step). Uploading one carries the secret (Q44).
+   */
+  taintedFiles: TaintedFiles;
 }
 
 /** A fresh, empty session state. */
 export function emptySessionState(): SessionState {
-  return { knownTokens: new Set(), guardedHmacs: new Map() };
+  return { knownTokens: new Set(), guardedHmacs: new Map(), taintedFiles: new Map() };
 }
 
 const SEVERITY_RANK: Record<Severity, number> = { allow: 0, whisper: 1, wail: 2, scream: 3 };
@@ -1397,6 +1405,21 @@ export function classify(
       }
     }
   }
+  // --- Derived-file taint (Q44) --------------------------------------------
+  // An archive or copy made from a ward carries it. Uploading that file is a
+  // carrying egress even when the upload never names the ward.
+  if (ev.phase === "pre" && isEgress && screams.length === 0) {
+    const hit = taintedUpload(ev, reg, s, text);
+    if (hit) {
+      return {
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        reason: `egress uploads ${hit.file}, derived from a ward by ${hit.step}`,
+        likelySources: [{ ref: `${hit.step}:${hit.file}`, signal: "derived-from-ward" }],
+      };
+    }
+  }
   // --- Resolve by precedence -------------------------------------------
   if (screams.length > 0) {
     return buildVerdict("scream", screams);
@@ -1408,6 +1431,52 @@ export function classify(
     return buildVerdict("whisper", whispers);
   }
   return { severity: "allow", wardIds: [], wardKind: "decoy", reason: "no ward referenced" };
+}
+
+/**
+ * The tainted file an egress uploads, from earlier session calls (`s.taintedFiles`)
+ * or from an archive/copy earlier in this same command. Null when none.
+ */
+function taintedUpload(
+  ev: ToolEvent,
+  reg: Registry,
+  s: SessionState,
+  text: string,
+): { file: string; step: string } | null {
+  const tainted: TaintedFiles = new Map(s.taintedFiles);
+  const raw = shellCommandOf(ev);
+  if (raw) {
+    observeTaint(tainted, decodeEncodedCommand(raw), taintContext(reg));
+  }
+  return findTaintedReference(tainted, text);
+}
+
+/** The shell command string of a tool event, or an empty string. */
+export function shellCommandOf(ev: ToolEvent): string {
+  const input = ev.input;
+  if (input && typeof input === "object") {
+    const command = (input as Record<string, unknown>).command;
+    if (typeof command === "string") {
+      return command;
+    }
+  }
+  return "";
+}
+
+/** Ward knowledge for the taint module: ward paths, and whether a command names a ward. */
+export function taintContext(reg: Registry): {
+  wardPaths: string[];
+  carriesWard: (command: string) => boolean;
+} {
+  return {
+    wardPaths: reg.wards.map((w) => w.path),
+    carriesWard: (command) =>
+      reg.wards.some(
+        (w) =>
+          textReferencesPath(command, w.path) ||
+          (w.type === "decoy" && w.token.length > 0 && command.includes(w.token)),
+      ),
+  };
 }
 
 function buildVerdict(severity: Severity, matches: Match[]): Verdict {
@@ -1449,6 +1518,14 @@ function referencesPath(ev: ToolEvent, text: string, wardPath: string): boolean 
     if (typeof rec.path === "string" && pathsEqual(rec.path, wardPath)) {
       return true;
     }
+  }
+  return textReferencesPath(text, wardPath);
+}
+
+/** The text-only half of {@link referencesPath}: literal, normalised or glob match. */
+function textReferencesPath(text: string, wardPath: string): boolean {
+  if (wardPath.length === 0) {
+    return false;
   }
   // Scan text tokens for a path or glob matching the ward. `@`, `=`, `:` and
   // `<` are boundaries too, so `-d key=@.env.local`, `--data=@.env.local` and

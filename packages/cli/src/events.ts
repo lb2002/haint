@@ -16,6 +16,12 @@ export interface ObservedEvent {
   urls: string[];
   inputMasked: string;
   /**
+   * The decoded shell command, with every secret variant redacted. The guard
+   * replays it to rebuild derived-file taint (archive then upload) across
+   * calls. Absent for tools that run no shell command.
+   */
+  commandMasked?: string;
+  /**
    * Possession-trail summary computed from the content read at observe time
    * (R6.2, R6.8). The full content is never stored — only the source id, the
    * injection signals, a 200-char excerpt, the matched line, and the score.

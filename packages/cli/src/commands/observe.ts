@@ -2,9 +2,11 @@ import {
   type ToolEvent,
   type Verdict,
   classify,
+  decodeEncodedCommand,
   extractTargets,
   parseKiroHookPayload,
   redactVariants,
+  shellCommandOf,
 } from "@haint/core";
 import {
   type EventRecord,
@@ -96,6 +98,10 @@ export function runObserve(workspaceRoot: string): number {
       urls: dedupe(urls).map((u) => redactVariants(sanitizeUrl(u), secrets)),
       inputMasked: redactVariants(rawInputString(ev), secrets),
     };
+    const command = shellCommandOf(ev);
+    if (command) {
+      observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
+    }
     if (reg) {
       const content = observedContentOf(ev);
       if (content) {

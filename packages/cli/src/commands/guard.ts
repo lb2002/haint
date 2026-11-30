@@ -17,15 +17,19 @@ import { resolveRealpath } from "../resolve-realpath.js";
 import {
   collectSecrets,
   loadAllowList,
-  loadRegistry,
   loadSessionState,
   newHauntingId,
   rawInputString,
   readLiveGuardedValues,
+  readRegistryState,
   readStdin,
 } from "../runtime.js";
 import { ensureSessionSnapshot } from "../session-snapshot.js";
 import { buildTrailForHaunting } from "../trail.js";
+
+/** Extra stderr line for a fail-closed scream when `.haint/wards.json` exists but is unreadable. */
+const REGISTRY_UNREADABLE_NOTE =
+  "Reason: .haint/wards.json exists but cannot be read, so Haint cannot check the wards. Ask the user to restore it or re-run `haint init`.";
 
 /**
  * `haint guard`: the PreToolUse hook entry (R4).
@@ -60,7 +64,37 @@ export function runGuard(workspaceRoot: string): number {
     }
 
     const ev = parsed.value;
-    const reg = loadRegistry(workspaceRoot);
+    const regState = readRegistryState(workspaceRoot);
+    if (regState.status === "unreadable") {
+      // The registry exists but is corrupt or tampered with: the wards cannot
+      // be checked, so fail CLOSED (like the MCP's WITHHELD), unlike an absent
+      // registry, which means nothing was ever planted.
+      const trailId = newHauntingId(ev.ts);
+      const verdict: Verdict = {
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        reason: `ward registry unreadable: ${regState.reason}`,
+        likelySources: [],
+      };
+      screamDetermined = { verdict, ev, trailId };
+      appendEvent(workspaceRoot, {
+        type: "haunting",
+        id: trailId,
+        ts: ev.ts,
+        sessionId: ev.sessionId,
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        tool: ev.tool,
+        // No registry means no known secrets to mask, so the input is withheld.
+        inputMasked: "[withheld: ward registry unreadable]",
+      });
+      emitScream(ev, verdict, trailId);
+      process.stderr.write(`${REGISTRY_UNREADABLE_NOTE}\n`);
+      return 2;
+    }
+    const reg = regState.status === "ok" ? regState.registry : undefined;
 
     // Lazily create the per-session guarded-value snapshot on the first hook
     // call for this session (R13.3, task 11.4). Stored as HMAC + length, never
@@ -119,10 +153,12 @@ export function runGuard(workspaceRoot: string): number {
     if (verdict.severity === "scream") {
       const trailId = newHauntingId(ev.ts);
       // Commit the block first with an empty trail (task Q17b-1), then enrich.
-      verdict.likelySources = [];
+      // A derived-file taint scream already names the archive/copy step; keep it first.
+      const taintSources = verdict.likelySources ?? [];
+      verdict.likelySources = taintSources;
       screamDetermined = { verdict, ev, trailId };
       const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
-      verdict.likelySources = toLikelySources(trail);
+      verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;

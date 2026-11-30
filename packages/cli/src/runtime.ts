@@ -6,6 +6,8 @@ import {
   type SessionState,
   type ToolEvent,
   emptySessionState,
+  observeTaint,
+  taintContext,
 } from "@haint/core";
 import { parseEnvLine } from "./env-scan.js";
 import { readEvents } from "./events.js";
@@ -19,6 +21,32 @@ export function loadRegistry(workspaceRoot: string): Registry | undefined {
   }
   const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
   return parsed.success ? parsed.data : undefined;
+}
+
+/** Result of looking for the ward registry: absent, usable, or present but broken. */
+export type RegistryState =
+  | { status: "absent" }
+  | { status: "ok"; registry: Registry }
+  | { status: "unreadable"; reason: string };
+
+/**
+ * Like {@link loadRegistry}, but tells "not initialised" (`absent`) apart from
+ * "exists but cannot be read or validated" (`unreadable`). The guard fails open
+ * on the first and closed on the second. Never throws.
+ */
+export function readRegistryState(workspaceRoot: string): RegistryState {
+  const file = join(haintDir(workspaceRoot), "wards.json");
+  if (!existsSync(file)) {
+    return { status: "absent" };
+  }
+  try {
+    const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
+    return parsed.success
+      ? { status: "ok", registry: parsed.data }
+      : { status: "unreadable", reason: "wards.json does not match the registry schema" };
+  } catch {
+    return { status: "unreadable", reason: "wards.json cannot be read or parsed" };
+  }
 }
 
 /** Shape of `.haint/allow-list.json` (R15.1). */
@@ -69,7 +97,14 @@ export function loadSessionState(
       tokenById.set(w.id, w.token);
     }
   }
+  const taint = taintContext(reg);
   for (const ev of readEvents(workspaceRoot)) {
+    // Derived-file taint (Q44): replay this session's earlier commands, in log
+    // order, so an archive made in one call taints its upload in a later call.
+    if (ev.type === "observed" && ev.sessionId === sessionId && ev.commandMasked) {
+      observeTaint(state.taintedFiles, ev.commandMasked, taint);
+      continue;
+    }
     if (ev.type !== "haunting" || ev.sessionId !== sessionId || ev.severity !== "wail") {
       continue;
     }

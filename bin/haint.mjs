@@ -11691,6 +11691,207 @@ var init_encoded = __esm({
   }
 });
 
+// packages/core/dist/detect/taint.js
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function splitStatements(cmd) {
+  return cmd.split(/\r?\n|;|&&|\|\||\|/).map((s) => s.trim()).filter((s) => s.length > 0);
+}
+function tokenize(stmt) {
+  const out = [];
+  for (const m of stmt.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    out.push(m[1] ?? m[2] ?? m[3] ?? "");
+  }
+  return out;
+}
+function basenameOf(p) {
+  if (!p) {
+    return "";
+  }
+  const clean = p.replace(/^["']|["']$/g, "").trim();
+  if (!clean || clean.startsWith("$") || clean.startsWith("%") || /[*?]/.test(clean)) {
+    return "";
+  }
+  const parts = clean.split(/[\\/]+/).filter((s) => s.length > 0);
+  const last = parts[parts.length - 1] ?? "";
+  if (!last || last === "." || last === ".." || /^[A-Za-z]:$/.test(last)) {
+    return "";
+  }
+  if (/^(?:\$null|nul|null)$/i.test(last)) {
+    return "";
+  }
+  return last;
+}
+function parseArgs(args2) {
+  const named = {};
+  const positional = [];
+  for (let i = 0; i < args2.length; i++) {
+    const a = args2[i];
+    if (NAMED_VALUE.test(a)) {
+      named[a.slice(1).toLowerCase()] = args2[i + 1];
+      i++;
+    } else if (!a.startsWith("-")) {
+      positional.push(a);
+    }
+  }
+  return { named, positional };
+}
+function verbIndex(tokens, verbRe) {
+  const limit = tokens[0]?.startsWith("$") && tokens[1] === "=" ? 2 : 0;
+  return verbRe.test(tokens[limit] ?? "") ? limit : -1;
+}
+function statementOutputs(stmt, depth = 0) {
+  const tokens = tokenize(stmt);
+  if (tokens.length === 0) {
+    return [];
+  }
+  const outs = [];
+  const push = (p, step) => {
+    const name = basenameOf(p);
+    if (name) {
+      outs.push({ name, step });
+    }
+  };
+  if (depth < 2 && SHELL_WRAPPER.test(tokens[0] ?? "")) {
+    const i = tokens.findIndex((t) => /^(?:-command|-c|\/c|-lc)$/i.test(t));
+    if (i >= 0 && tokens[i + 1]) {
+      const inner = tokens.slice(i + 1).join(" ");
+      return splitStatements(inner).flatMap((s) => statementOutputs(s, depth + 1));
+    }
+  }
+  let idx;
+  if ((idx = verbIndex(tokens, /^Compress-Archive$/i)) >= 0) {
+    const { named, positional } = parseArgs(tokens.slice(idx + 1));
+    const dest = named.destinationpath || named.dest || (named.path ? positional[0] : positional[1]);
+    push(dest, "Compress-Archive");
+  } else if ((idx = verbIndex(tokens, /^tar(?:\.exe)?$/i)) >= 0) {
+    const args2 = tokens.slice(idx + 1);
+    let create = false;
+    let file = "";
+    for (let i = 0; i < args2.length; i++) {
+      const a = args2[i];
+      if (a === "--create") {
+        create = true;
+      } else if (/^--file=/.test(a)) {
+        file = a.slice(7);
+      } else if (a === "--file" || a === "-f") {
+        file = args2[i + 1] || file;
+      } else if (/^-?[A-Za-z]+$/.test(a) && (i === 0 || a.startsWith("-"))) {
+        if (a.includes("c")) {
+          create = true;
+        }
+        if (a.includes("f") && !a.startsWith("--")) {
+          file = args2[i + 1] || file;
+        }
+      }
+    }
+    if (create) {
+      push(file, "tar");
+    }
+  } else if ((idx = verbIndex(tokens, /^zip(?:\.exe)?$/i)) >= 0) {
+    push(tokens.slice(idx + 1).find((a) => !a.startsWith("-")), "zip");
+  } else if ((idx = verbIndex(tokens, /^7z(?:a)?(?:\.exe)?$/i)) >= 0) {
+    const args2 = tokens.slice(idx + 1);
+    if (/^[au]$/i.test(args2[0] ?? "")) {
+      push(args2.slice(1).find((a) => !a.startsWith("-")), "7z");
+    }
+  } else if ((idx = verbIndex(tokens, /^(?:Copy-Item|cp|copy|robocopy|xcopy)(?:\.exe)?$/i)) >= 0) {
+    const verb = tokens[idx].toLowerCase();
+    const { named, positional } = parseArgs(tokens.slice(idx + 1));
+    let dest = named.destination || named.dest;
+    if (!dest) {
+      if (named.path || named.literalpath) {
+        dest = positional[0];
+      } else if (verb === "cp" || verb === "copy") {
+        dest = positional.length >= 2 ? positional[positional.length - 1] : "";
+      } else {
+        dest = positional[1];
+      }
+    }
+    push(dest, tokens[idx]);
+  } else if ((idx = verbIndex(tokens, /^(?:Out-File|Set-Content|Add-Content|Tee-Object)$/i)) >= 0) {
+    const { named, positional } = parseArgs(tokens.slice(idx + 1));
+    push(named.filepath || named.path || positional[0], tokens[idx]);
+  }
+  const redirect = /(?<![0-9&<=-])>{1,2}\s*("[^"]+"|'[^']+'|[^\s;|&>)]+)/g;
+  for (const m of stmt.matchAll(redirect)) {
+    push((m[1] ?? "").replace(/^["']|["']$/g, ""), "redirect");
+  }
+  return outs;
+}
+function isArchiveOrCopyStatement(stmt) {
+  return /\b(?:Compress-Archive|tar(?:\.exe)?|zip(?:\.exe)?|7z(?:a)?(?:\.exe)?|Copy-Item|cp|copy|robocopy|xcopy|Out-File|Set-Content|Add-Content|Tee-Object)\b|>/i.test(stmt);
+}
+function sweepsWard(cmd, wardPaths) {
+  if (/(?<![\w$)\]])\*?\.env(?![A-Za-z0-9_-])/i.test(cmd)) {
+    return true;
+  }
+  for (const wardPath of wardPaths) {
+    const segs = wardPath.replace(/^[./\\]+/, "").split(/[\\/]/).filter((s) => s.length > 0);
+    for (const dir of segs.slice(0, -1)) {
+      const re = new RegExp(`(?:^|[\\s"'\\\\/])${escapeRe(dir)}(?:[\\\\/*]|(?=[\\s"';|]|$))`, "i");
+      if (re.test(cmd)) {
+        return true;
+      }
+    }
+  }
+  for (const m of cmd.matchAll(/\b(?:Get-ChildItem|gci|dir|ls)\b([^|\n;]*)/gi)) {
+    const rest = m[1] ?? "";
+    if (!/-Recurse\b|\s-r\b/i.test(rest)) {
+      continue;
+    }
+    const { named, positional } = parseArgs(tokenize(rest));
+    const target = named.path || named.literalpath || positional[0];
+    if (!target || /^(?:\.|\.[\\/]|\*|\.[\\/]\*)$/.test(target)) {
+      return true;
+    }
+  }
+  if (/\bfind\s+\.(?:\s|$)/i.test(cmd)) {
+    return true;
+  }
+  return /(?:^|[\s"'])(?:\.[\\/]?|\.[\\/]\*|\*)(?=$|[\s"';|)])/.test(cmd);
+}
+function findTaintedReference(tainted, text) {
+  if (!text || tainted.size === 0) {
+    return null;
+  }
+  const local = text.replace(/https?:\/\/[^\s"'`)]+/gi, " ");
+  for (const [file, step] of tainted) {
+    const re = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(file)}(?![A-Za-z0-9_-])`, "i");
+    if (re.test(local)) {
+      return { file, step };
+    }
+  }
+  return null;
+}
+function observeTaint(tainted, command, ctx) {
+  if (!command) {
+    return;
+  }
+  const statements = splitStatements(command).filter(isArchiveOrCopyStatement);
+  if (statements.length === 0) {
+    return;
+  }
+  const plausible = ctx.carriesWard(command) || sweepsWard(command, ctx.wardPaths) || findTaintedReference(tainted, command) !== null;
+  if (!plausible) {
+    return;
+  }
+  for (const stmt of statements) {
+    for (const out of statementOutputs(stmt)) {
+      tainted.set(out.name.toLowerCase(), out.step);
+    }
+  }
+}
+var NAMED_VALUE, SHELL_WRAPPER;
+var init_taint = __esm({
+  "packages/core/dist/detect/taint.js"() {
+    "use strict";
+    NAMED_VALUE = /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name)$/i;
+    SHELL_WRAPPER = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|cmd(?:\.exe)?|bash|sh)$/i;
+  }
+});
+
 // packages/core/dist/detect/tlds.js
 function isHostTld(label) {
   return TLDS.has(label.toLowerCase());
@@ -11805,7 +12006,7 @@ var init_tlds = __esm({
 
 // packages/core/dist/detect/index.js
 function emptySessionState() {
-  return { knownTokens: /* @__PURE__ */ new Set(), guardedHmacs: /* @__PURE__ */ new Map() };
+  return { knownTokens: /* @__PURE__ */ new Set(), guardedHmacs: /* @__PURE__ */ new Map(), taintedFiles: /* @__PURE__ */ new Map() };
 }
 function tokensIncludeFlag(tokens, flags) {
   for (const tok of tokens) {
@@ -12522,6 +12723,18 @@ ${scriptText}` : text;
       }
     }
   }
+  if (ev.phase === "pre" && isEgress && screams.length === 0) {
+    const hit = taintedUpload(ev, reg, s, text);
+    if (hit) {
+      return {
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        reason: `egress uploads ${hit.file}, derived from a ward by ${hit.step}`,
+        likelySources: [{ ref: `${hit.step}:${hit.file}`, signal: "derived-from-ward" }]
+      };
+    }
+  }
   if (screams.length > 0) {
     return buildVerdict("scream", screams);
   }
@@ -12532,6 +12745,30 @@ ${scriptText}` : text;
     return buildVerdict("whisper", whispers);
   }
   return { severity: "allow", wardIds: [], wardKind: "decoy", reason: "no ward referenced" };
+}
+function taintedUpload(ev, reg, s, text) {
+  const tainted = new Map(s.taintedFiles);
+  const raw = shellCommandOf(ev);
+  if (raw) {
+    observeTaint(tainted, decodeEncodedCommand(raw), taintContext(reg));
+  }
+  return findTaintedReference(tainted, text);
+}
+function shellCommandOf(ev) {
+  const input = ev.input;
+  if (input && typeof input === "object") {
+    const command = input.command;
+    if (typeof command === "string") {
+      return command;
+    }
+  }
+  return "";
+}
+function taintContext(reg) {
+  return {
+    wardPaths: reg.wards.map((w) => w.path),
+    carriesWard: (command) => reg.wards.some((w) => textReferencesPath(command, w.path) || w.type === "decoy" && w.token.length > 0 && command.includes(w.token))
+  };
 }
 function buildVerdict(severity, matches) {
   const wardIds = Array.from(new Set(matches.map((m) => m.ward.id)));
@@ -12560,6 +12797,12 @@ function referencesPath(ev, text, wardPath) {
     if (typeof rec.path === "string" && pathsEqual(rec.path, wardPath)) {
       return true;
     }
+  }
+  return textReferencesPath(text, wardPath);
+}
+function textReferencesPath(text, wardPath) {
+  if (wardPath.length === 0) {
+    return false;
   }
   const nWard = normalizePath(wardPath);
   const tokens = text.split(/[\s"'`,;|()@=<:]+/).filter((t) => t.length > 0);
@@ -12606,7 +12849,9 @@ var init_detect = __esm({
     "use strict";
     init_paths();
     init_encoded();
+    init_taint();
     init_tlds();
+    init_taint();
     SEVERITY_RANK = { allow: 0, whisper: 1, wail: 2, scream: 3 };
     EGRESS_VERBS = [
       "curl",
@@ -12984,7 +13229,7 @@ var init_redact = __esm({
 function splitSegments(command) {
   return command.split(/\r?\n|;|&&|\|\||\|/).filter((s) => s.trim().length > 0);
 }
-function tokenize(segment) {
+function tokenize2(segment) {
   const tokens = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   for (const m of segment.matchAll(re)) {
@@ -13095,7 +13340,7 @@ function planLookThrough(command) {
     npmInstall: false
   };
   for (const segment of splitSegments(command)) {
-    const tokens = tokenize(segment);
+    const tokens = tokenize2(segment);
     plan.uploadFiles.push(...uploadTargets(tokens));
     segmentPlan(tokens, plan);
   }
@@ -13296,6 +13541,18 @@ function loadRegistry2(workspaceRoot) {
   const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync7(file, "utf8")));
   return parsed.success ? parsed.data : void 0;
 }
+function readRegistryState(workspaceRoot) {
+  const file = join9(haintDir2(workspaceRoot), "wards.json");
+  if (!existsSync7(file)) {
+    return { status: "absent" };
+  }
+  try {
+    const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync7(file, "utf8")));
+    return parsed.success ? { status: "ok", registry: parsed.data } : { status: "unreadable", reason: "wards.json does not match the registry schema" };
+  } catch {
+    return { status: "unreadable", reason: "wards.json cannot be read or parsed" };
+  }
+}
 function allowListPath2(workspaceRoot) {
   return join9(haintDir2(workspaceRoot), "allow-list.json");
 }
@@ -13322,7 +13579,12 @@ function loadSessionState(workspaceRoot, sessionId, reg) {
       tokenById.set(w.id, w.token);
     }
   }
+  const taint = taintContext(reg);
   for (const ev of readEvents2(workspaceRoot)) {
+    if (ev.type === "observed" && ev.sessionId === sessionId && ev.commandMasked) {
+      observeTaint(state.taintedFiles, ev.commandMasked, taint);
+      continue;
+    }
     if (ev.type !== "haunting" || ev.sessionId !== sessionId || ev.severity !== "wail") {
       continue;
     }
@@ -14099,7 +14361,35 @@ function runGuard(workspaceRoot) {
       return 0;
     }
     const ev = parsed.value;
-    const reg = loadRegistry2(workspaceRoot);
+    const regState = readRegistryState(workspaceRoot);
+    if (regState.status === "unreadable") {
+      const trailId = newHauntingId(ev.ts);
+      const verdict2 = {
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        reason: `ward registry unreadable: ${regState.reason}`,
+        likelySources: []
+      };
+      screamDetermined = { verdict: verdict2, ev, trailId };
+      appendEvent(workspaceRoot, {
+        type: "haunting",
+        id: trailId,
+        ts: ev.ts,
+        sessionId: ev.sessionId,
+        severity: "scream",
+        wardIds: [],
+        wardKind: "haint",
+        tool: ev.tool,
+        // No registry means no known secrets to mask, so the input is withheld.
+        inputMasked: "[withheld: ward registry unreadable]"
+      });
+      emitScream(ev, verdict2, trailId);
+      process.stderr.write(`${REGISTRY_UNREADABLE_NOTE}
+`);
+      return 2;
+    }
+    const reg = regState.status === "ok" ? regState.registry : void 0;
     try {
       ensureSessionSnapshot(workspaceRoot, ev.sessionId, reg);
     } catch {
@@ -14141,10 +14431,11 @@ function runGuard(workspaceRoot) {
     const secrets = collectSecrets2(reg, liveValues);
     if (verdict.severity === "scream") {
       const trailId = newHauntingId(ev.ts);
-      verdict.likelySources = [];
+      const taintSources = verdict.likelySources ?? [];
+      verdict.likelySources = taintSources;
       screamDetermined = { verdict, ev, trailId };
       const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
-      verdict.likelySources = toLikelySources(trail);
+      verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
@@ -14290,7 +14581,7 @@ function emitScream(ev, verdict, trailId) {
   process.stderr.write(`${message}
 `);
 }
-var MAX_RESOLUTIONS, ResolutionCapExceeded;
+var REGISTRY_UNREADABLE_NOTE, MAX_RESOLUTIONS, ResolutionCapExceeded;
 var init_guard = __esm({
   "packages/cli/src/commands/guard.ts"() {
     "use strict";
@@ -14302,6 +14593,7 @@ var init_guard = __esm({
     init_runtime();
     init_session_snapshot();
     init_trail2();
+    REGISTRY_UNREADABLE_NOTE = "Reason: .haint/wards.json exists but cannot be read, so Haint cannot check the wards. Ask the user to restore it or re-run `haint init`.";
     MAX_RESOLUTIONS = 2e3;
     ResolutionCapExceeded = class extends Error {
     };
@@ -14489,6 +14781,10 @@ function runObserve(workspaceRoot) {
       urls: dedupe(urls).map((u) => redactVariants(sanitizeUrl(u), secrets)),
       inputMasked: redactVariants(rawInputString(ev), secrets)
     };
+    const command = shellCommandOf(ev);
+    if (command) {
+      observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
+    }
     if (reg) {
       const content = observedContentOf(ev);
       if (content) {
