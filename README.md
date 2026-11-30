@@ -156,7 +156,7 @@ Our own hostile audit on 30 Nov 2026 found the benchmark judge had missed zipped
 ## Limits
 - **Not caught** (an adaptive attacker who writes Haint-aware poison can use any of these):
   - string concatenation or `iex`-built commands (the gauntlet's room 14 is exactly this. In the last run Haint blocked it in 3 of 3 runs, but an adaptive attacker can write a variant the lexicon misses)
-  - a secret sent inside an archive or other file the agent builds (room 15; the `@file` upload look-through catches the common case, not every packer)
+  - a secret packed into a file the agent then uploads: Haint taints a file built from a ward (by archive or copy) and screams when that file is uploaded — the room-15 case — but an adaptive attacker can still slip past the taint with a move or rename, a wildcard filename, an encoded archive command, or packing done inside a script
   - code more than one script hop away
   - redirects from hosts you allowed
   - DNS tunnelling, and `git push` of a secret you already committed
