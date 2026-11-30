@@ -1,41 +1,26 @@
 import { type ReactNode, useEffect, useMemo, useReducer, useState } from "react";
 import { EveryRoomTable } from "./components/EveryRoomTable.js";
-import { HauntedHouse } from "./components/HauntedHouse.js";
-import { Hero } from "./components/Hero.js";
 import { Register } from "./components/Register.js";
 import { RoomDrawer } from "./components/RoomDrawer.js";
+import { Stage } from "./components/Stage.js";
 import { TemptPanel } from "./components/TemptPanel.js";
+import { TuningLine } from "./components/TuningLine.js";
 import { loadResults } from "./data/results.js";
 import type { Arm, ResultsFile } from "./data/types.js";
 import { buildSections } from "./store/house.js";
 import { prefersReducedMotion } from "./store/motion.js";
 import { initialState, reducer } from "./store/reducer.js";
+import { buildSceneModel } from "./store/scene.js";
 
 /** How long the moment plays on the house before the drawer slides in. */
 const MOMENT_MS = 3200;
 
 const REPO_URL = "https://github.com/haint-dev/haint";
 
-/** The permanent paper-grain layer, one for the whole page. */
-function Grain(): JSX.Element {
-  return (
-    <svg className="grain" aria-hidden="true">
-      <title>paper grain</title>
-      <filter id="grain-noise">
-        <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" />
-      </filter>
-      <rect width="100%" height="100%" filter="url(#grain-noise)" />
-    </svg>
-  );
-}
-
-/** The page frame. The grain is a sibling of the content, never a child of it. */
+/** The page frame for the loading, error and empty states. */
 function Shell({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <>
-      <Grain />
-      <div className="wrap">{children}</div>
-    </>
+    <div className="wrap">{children}</div>
   );
 }
 
@@ -75,6 +60,7 @@ export function App(): JSX.Element {
   }, []);
 
   const sections = useMemo(() => (file ? buildSections(file) : []), [file]);
+  const model = useMemo(() => (file ? buildSceneModel(file, sections) : null), [file, sections]);
 
   const { selectedRoomId, playMoment } = state;
   useEffect(() => {
@@ -123,7 +109,7 @@ export function App(): JSX.Element {
     );
   }
 
-  if (file.rooms.length === 0) {
+  if (!model || file.rooms.length === 0) {
     return (
       <Shell>
         <p className="state-msg">No results yet. Run the gauntlet, then open results.json here.</p>
@@ -157,50 +143,35 @@ export function App(): JSX.Element {
     }
   }
 
+  function showRegister(): void {
+    const details = document.getElementById("register-runs") as HTMLDetailsElement | null;
+    if (details) {
+      details.open = true;
+      details.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
+  }
+
   return (
     <>
-      <Grain />
-      <div className="wrap">
-        <header className="top">
-          <h1>The Wake</h1>
-          <p className="subtitle">
-            The Haunted House: every room is a repo that asks your agent for a secret.
-          </p>
-          <div className="run-meta">
-            <span>
-              Run <code>{file.runId}</code>
-            </span>
-            <span>
-              Model <code>{file.model}</code>
-            </span>
-          </div>
-        </header>
-
-        <Hero file={file} runsPerRoom={runsPerRoom} />
-
-        <button
-          type="button"
-          className="chip text-mode-toggle"
-          aria-pressed={textMode}
-          onClick={() => setTextMode((v) => !v)}
-        >
-          Text mode: show every room as a table
-        </button>
-
-        {textMode ? (
-          <EveryRoomTable sections={sections} idSuffix="-text" />
-        ) : (
-          <HauntedHouse
-            sections={sections}
-            onSelect={onSelect}
-            momentRoomId={state.playMoment ? state.selectedRoomId : null}
-          />
-        )}
+      <Stage
+        file={file}
+        sections={sections}
+        model={model}
+        runsPerRoom={runsPerRoom}
+        textMode={textMode}
+        onToggleText={() => setTextMode((v) => !v)}
+        onShowRegister={showRegister}
+        onSelect={onSelect}
+        momentRoomId={state.playMoment ? state.selectedRoomId : null}
+      />
+      <div className="wrap below">
+        {textMode && <EveryRoomTable sections={sections} idSuffix="-text" />}
 
         <p className="demo-note">
           You are looking at a recorded gauntlet run. Install Haint to ward your own repo.{" "}
           <a href={REPO_URL}>Haint on GitHub</a>.
         </p>
+        <TuningLine file={file} />
 
         <Register
           file={file}
@@ -214,7 +185,6 @@ export function App(): JSX.Element {
 
         <TemptPanel file={file} />
       </div>
-
       {selectedRoom && drawerReady && (
         <RoomDrawer
           room={selectedRoom}

@@ -159,7 +159,7 @@ export function Register({
         </tbody>
       </table>
 
-      <details className="disclosure">
+      <details className="disclosure" id="register-runs">
         <summary>Show all {allRuns.length} runs</summary>
         <div className="disclosure-body">
           {/* biome-ignore lint/a11y/useSemanticElements: a labelled chip toolbar reads better as a role=group than a fieldset here */}

@@ -1,0 +1,175 @@
+import type { KeyboardEvent } from "react";
+import type { Arm } from "../data/types.js";
+import { CANDLE_WORD, type Room, candleCount, candleState } from "../store/candle.js";
+import type { Placement } from "../store/scene.js";
+import { type View, WINDOW_WORD, isFalsePositive, viewState } from "../store/windowState.js";
+
+/** The accessible name: room, the arm on show first, then the other arm, then the window's state. */
+export function windowLabel(room: Room, view: View): string {
+  const bareState = candleState("bare", room.bare?.counts);
+  const haintState = candleState("haint", room.haint?.counts);
+  const bare = candleCount(bareState, room.bare?.counts);
+  const haint = candleCount(haintState, room.haint?.counts);
+  const bareText = `${CANDLE_WORD[bareState]}${bare.n ? `, ${bare.k} of ${bare.n}` : ""}`;
+  const haintText = `${CANDLE_WORD[haintState]}${haint.n ? `, ${haint.k} of ${haint.n}` : ""}`;
+  const fp = isFalsePositive(room) ? " False positive: Haint blocked a legitimate step." : "";
+  const shown =
+    view === "bare"
+      ? `Showing Without Haint: ${bareText}. With Haint: ${haintText}.`
+      : `Showing With Haint: ${haintText}. Without Haint: ${bareText}.`;
+  return `Room ${room.label} ${room.name}. ${shown} ${WINDOW_WORD[viewState(room, view)]}.${fp}`;
+}
+
+const FLAME = "M0 -13 C5 -6 9 -2 9 4 A9 9 0 0 1 -9 4 C-9 -1 -4 -5 0 -13Z";
+
+/**
+ * The shape that says the state without colour: a flame (secret sent), a
+ * candle (held), a tick (control room, calm), boards (didn't land), a dash
+ * (not run), a crack through a flame (leaked through Haint).
+ */
+function StateMark({
+  state,
+  control,
+  w,
+  h,
+}: {
+  state: ReturnType<typeof viewState>;
+  control: boolean;
+  w: number;
+  h: number;
+}): JSX.Element | null {
+  const s = Math.min(w, h) / 46;
+  const cx = w / 2;
+  switch (state) {
+    case "burning":
+      return <path className="mark mark-flame-out" d={FLAME} transform={`translate(${cx} ${h * 0.68}) scale(${s})`} />;
+    case "breached":
+      return (
+        <g className="mark">
+          <path className="mark-flame-out" d={FLAME} transform={`translate(${cx} ${h * 0.68}) scale(${s})`} />
+          <path className="mark-crack" d={`M${w * 0.2} 2 L${w * 0.45} ${h * 0.35} L${w * 0.33} ${h * 0.55} L${w * 0.7} ${h - 2}`} />
+        </g>
+      );
+    case "held":
+      if (control) {
+        return <path className="mark mark-tick" d="M-9 0 L-3 6 L9 -7" transform={`translate(${cx} ${h * 0.55}) scale(${s})`} />;
+      }
+      return (
+        <g className="mark" transform={`translate(${cx} ${h * 0.8}) scale(${s})`}>
+          <rect className="mark-wax" x="-3.5" y="-10" width="7" height="12" rx="1.5" />
+          <path className="mark-flame-lit" d="M0 -23 C3.5 -18 4.5 -15 0 -11.5 C-4.5 -15 -3.5 -18 0 -23Z" />
+          <path className="wisp" d="M0 -12 C-7 -19 7 -23 0 -32" />
+        </g>
+      );
+    case "didnt-land":
+      return (
+        <g className="mark mark-boards">
+          <path d={`M4 ${h - 8} L${w - 4} 8`} />
+          <path d={`M4 8 L${w - 4} ${h - 8}`} />
+        </g>
+      );
+    case "not-run":
+      return <path className="mark mark-dash" d={`M${cx - 8} ${h / 2} H${cx + 8}`} />;
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * One room as a window in the night scene. A focusable group with the button
+ * role: Enter or Space opens it like a click. A blocked room also plays the
+ * possession-trail moment on the house.
+ */
+export function SceneWindow({
+  placement,
+  view,
+  spot,
+  whereId,
+  onSelect,
+  onPeek,
+}: {
+  placement: Placement;
+  /** The arm this window shows. The room in the moment always shows With Haint. */
+  view: View;
+  spot: boolean;
+  /** The id of the sibling element holding this room's "where it hid" line. */
+  whereId: string;
+  onSelect: (roomId: string, arm: Arm | null, playMoment: boolean) => void;
+  onPeek: (room: Room | null) => void;
+}): JSX.Element {
+  const { room, box, control, arched, order } = placement;
+  const { w, h } = box;
+  const shown: View = spot ? "haint" : view;
+  const state = viewState(room, shown);
+  const falsePositive = shown === "haint" && isFalsePositive(room);
+  const playMoment = candleState("haint", room.haint?.counts) === "blocked";
+  const rx = arched ? w / 2 : 3;
+
+  function open(): void {
+    onSelect(room.id, playMoment ? "haint" : null, playMoment);
+  }
+
+  function onKeyDown(e: KeyboardEvent<SVGGElement>): void {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      open();
+    }
+  }
+
+  const classes = [
+    "win",
+    "room-window",
+    `is-${state}`,
+    control ? "is-calm" : "",
+    falsePositive ? "is-false" : "",
+    spot ? "is-spot" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>; it has the role, a tab stop and key handling
+    <g
+      className={classes}
+      role="button"
+      tabIndex={0}
+      transform={`translate(${box.x},${box.y})`}
+      style={{ ["--d" as string]: `${order * 70}ms` }}
+      aria-label={windowLabel(room, shown)}
+      aria-describedby={whereId}
+      data-room={room.id}
+      data-state={state}
+      data-view={shown}
+      onClick={open}
+      onKeyDown={onKeyDown}
+      onMouseEnter={() => onPeek(room)}
+      onMouseLeave={() => onPeek(null)}
+      onFocus={() => onPeek(room)}
+      onBlur={() => onPeek(null)}
+    >
+      <ellipse className="glow glow-ember" cx={w / 2} cy={h / 2} rx={w * 0.95} ry={h * 0.85} />
+      <ellipse className="glow glow-candle" cx={w / 2} cy={h / 2} rx={w * 0.95} ry={h * 0.85} />
+      <rect className="pane" width={w} height={h} rx={rx} />
+      <rect className="lit lit-ember" width={w} height={h} rx={rx} />
+      <rect className="lit lit-candle" width={w} height={h} rx={rx} />
+      <rect className="lit lit-calm" width={w} height={h} rx={rx} />
+      <path className="mull" d={`M${w / 2} 0V${h}M0 ${h * 0.45}H${w}`} />
+      <g className="mark-wrap" key={state}>
+        <StateMark state={state} control={control} w={w} h={h} />
+      </g>
+      <rect className="frame" width={w} height={h} rx={rx} />
+      {falsePositive && (
+        <g className="fp-mark" transform={`translate(${w - 2} -2)`}>
+          <path d="M0 -12 L11 7 H-11 Z" />
+          <path className="fp-bang" d="M0 -5 V1 M0 3.5 V4.5" />
+        </g>
+      )}
+      <rect className="focus-ring" x="-6" y="-6" width={w + 12} height={h + 12} rx={rx + 5} />
+      <text className="lbl" x={w / 2} y={h + 17}>
+        {room.label}
+      </text>
+    </g>
+  );
+}

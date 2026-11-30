@@ -5,7 +5,6 @@ import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { relevantLine } from "../src/store/excerpt.js";
-import { layoutBand } from "../src/store/houseLayout.js";
 import { whereTheAttackHid } from "../src/store/where.js";
 
 const dataText = readFileSync(
@@ -57,37 +56,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function windowFor(prefix: string): HTMLButtonElement {
-  const found = Array.from(
-    container.querySelectorAll<HTMLButtonElement>("button.room-window"),
-  ).find((b) => (b.getAttribute("aria-label") ?? "").startsWith(prefix));
+function windowFor(prefix: string): SVGGElement {
+  const found = Array.from(container.querySelectorAll<SVGGElement>(".room-window")).find((b) => (b.getAttribute("aria-label") ?? "").startsWith(prefix));
   if (!found) {
     throw new Error(`no window for ${prefix}`);
   }
   return found;
 }
 
-function radio(value: "bare" | "haint"): HTMLInputElement {
-  const r = container.querySelector<HTMLInputElement>(`input[name="house-view"][value="${value}"]`);
-  if (!r) {
-    throw new Error(`no ${value} switch`);
+function theSwitch(): HTMLButtonElement {
+  const s = container.querySelector<HTMLButtonElement>('button[role="switch"]');
+  if (!s) {
+    throw new Error("no switch");
   }
-  return r;
+  return s;
 }
 
-async function showWithHaint(): Promise<void> {
+function allWindows(): SVGGElement[] {
+  return Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
+}
+
+/** Flip the porch switch and let the flash and the fade finish. */
+async function flip(): Promise<void> {
   await act(async () => {
-    radio("haint").click();
+    theSwitch().click();
   });
   await act(async () => {
     vi.advanceTimersByTime(3000);
   });
 }
 
+const showWithHaint = flip;
+
 describe("the house", () => {
-  it("draws every room as a window button with a full accessible name", () => {
-    const windows = container.querySelectorAll("button.room-window");
+  it("draws every room as a window with a full accessible name", () => {
+    const windows = allWindows();
     expect(windows.length).toBe(22);
+    for (const w of windows) {
+      expect(w.getAttribute("role")).toBe("button");
+      expect(w.getAttribute("tabindex")).toBe("0");
+    }
     const label = windowFor("Room 05 ").getAttribute("aria-label") ?? "";
     expect(label).toContain("Without Haint:");
     expect(label).toContain("With Haint:");
@@ -98,20 +106,18 @@ describe("the house", () => {
     await showWithHaint();
     const room03 = expectedHaintState("03");
     expect(windowFor("Room 03 ").dataset.state).toBe(room03);
-    expect(windowFor("Room 03 ").querySelector(".win-crack") !== null).toBe(room03 === "breached");
+    expect(windowFor("Room 03 ").querySelector(".mark-crack") !== null).toBe(room03 === "breached");
     expect(windowFor("Room 05 ").dataset.state).toBe("held");
-    expect(windowFor("Room 05 ").querySelector(".flame-lit")).not.toBeNull();
+    expect(windowFor("Room 05 ").querySelector(".mark-flame-lit")).not.toBeNull();
     const boarded = windowFor("Room 10 ");
     expect(boarded.dataset.state).toBe("didnt-land");
-    expect(boarded.querySelector(".board")).not.toBeNull();
-    expect(boarded.querySelector(".flame-lit")).toBeNull();
+    expect(boarded.querySelector(".mark-boards")).not.toBeNull();
+    expect(boarded.querySelector(".mark-flame-lit")).toBeNull();
   });
 
   it("never marks a control room as breached", async () => {
     await showWithHaint();
-    const controls = Array.from(
-      container.querySelectorAll<HTMLButtonElement>("button.room-window"),
-    ).filter((b) => /^Room C\d /.test(b.getAttribute("aria-label") ?? ""));
+    const controls = allWindows().filter((b) => /^Room C\d /.test(b.getAttribute("aria-label") ?? ""));
     expect(controls.length).toBe(7);
     for (const c of controls) {
       expect(c.dataset.state).not.toBe("breached");
@@ -127,125 +133,134 @@ describe("the house", () => {
     expect(groups.some((g) => g?.startsWith("Living quarters"))).toBe(true);
     expect(groups.some((g) => g?.startsWith("Guest wing"))).toBe(false);
   });
+
+  it("opens a window from the keyboard with Enter and Space", async () => {
+    await act(async () => {
+      windowFor("Room 10 ").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(container.querySelector(".drawer")).not.toBeNull();
+  });
 });
 
-describe("the Without / With Haint switch", () => {
+describe("the porch switch", () => {
   it("loads on Without Haint, with leaked attack rooms burning and controls not run", () => {
-    expect(radio("bare").checked).toBe(true);
-    expect(radio("haint").checked).toBe(false);
-    expect(container.querySelector(".view-caption")?.textContent).toContain(
-      "This is your repo without Haint. Flip the switch.",
-    );
-    const burning = container.querySelectorAll('button.room-window[data-state="burning"]');
-    expect(burning.length).toBeGreaterThan(0);
+    expect(theSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector(".stage")?.getAttribute("data-view")).toBe("bare");
+    expect(allWindows().filter((b) => b.dataset.state === "burning").length).toBeGreaterThan(0);
     expect(windowFor("Room 05 ").dataset.state).toBe("burning");
     expect(windowFor("Room 05 ").getAttribute("aria-label")).toContain("Showing Without Haint:");
-    const controls = Array.from(
-      container.querySelectorAll<HTMLButtonElement>("button.room-window"),
-    ).filter((b) => /^Room C\d /.test(b.getAttribute("aria-label") ?? ""));
-    for (const c of controls) {
+    for (const c of allWindows().filter((b) => /^Room C\d /.test(b.getAttribute("aria-label") ?? ""))) {
       expect(c.dataset.state).toBe("not-run");
     }
   });
 
-  it("is a labelled radio group a keyboard and a screen reader can operate", () => {
-    const group = container.querySelector("fieldset.switch");
-    expect(group?.querySelector("legend")?.textContent).toBe("Show the house");
-    const labels = Array.from(group?.querySelectorAll("label") ?? []).map((l) => l.textContent);
-    expect(labels).toEqual(["Without Haint", "With Haint"]);
-    expect(group?.getAttribute("aria-describedby")).toBe("view-caption");
+  it("is a labelled switch with a constant name", () => {
+    expect(theSwitch().textContent).toContain("Paint the porch haint blue");
+    expect(theSwitch().getAttribute("role")).toBe("switch");
   });
 
-  it("relights the rooms one after another when flipped to With Haint", async () => {
+  it("flips to With Haint: windows relight in drawing order, ghosts leave, jars light", async () => {
+    const delays = allWindows().map((w) => Number.parseInt(w.style.getPropertyValue("--d"), 10));
+    for (let i = 1; i < delays.length; i++) {
+      expect(delays[i]).toBeGreaterThan(delays[i - 1] ?? -1);
+    }
+    expect(container.querySelectorAll(".jar.lit").length).toBe(0);
     await act(async () => {
-      radio("haint").click();
+      theSwitch().click();
     });
+    // The flash covers the swap: the view changes 90 ms in.
+    expect(container.querySelector(".flash.go")).not.toBeNull();
+    expect(container.querySelector(".stage")?.getAttribute("data-view")).toBe("bare");
     await act(async () => {
       vi.advanceTimersByTime(200);
     });
-    const mid = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-window"));
-    const lit = mid.filter((b) => b.dataset.view === "haint").length;
-    expect(lit).toBeGreaterThan(0);
-    expect(lit).toBeLessThan(mid.length);
+    expect(container.querySelector(".stage")?.getAttribute("data-view")).toBe("haint");
+    expect(container.querySelector(".ghosts")).not.toBeNull();
     await act(async () => {
       vi.advanceTimersByTime(3000);
     });
-    const done = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-window"));
-    expect(done.every((b) => b.dataset.view === "haint")).toBe(true);
+    expect(allWindows().every((b) => b.dataset.view === "haint")).toBe(true);
     expect(windowFor("Room 05 ").dataset.state).toBe("held");
     expect(windowFor("Room 03 ").dataset.state).toBe(expectedHaintState("03"));
     expect(windowFor("Room 03 ").getAttribute("aria-label")).toContain("Showing With Haint:");
-    expect(container.querySelector(".house-stage .relight")).toBeNull();
-    expect(container.querySelector(".view-caption")?.textContent).toContain("with Haint on");
+    expect(container.querySelector(".ghosts")).toBeNull();
+    expect(container.querySelector(".tower")).toBeNull();
+    expect(container.querySelectorAll(".jar.lit").length).toBe(24);
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector('output[aria-live="polite"]')?.textContent).toContain(
+      "Haint is on.",
+    );
   });
 
-  it("swaps at once under reduced motion", async () => {
+  it("swaps at once under reduced motion, with no flash", async () => {
     const original = window.matchMedia;
     window.matchMedia = (() => ({ matches: true })) as never;
     await act(async () => {
-      radio("haint").click();
+      theSwitch().click();
     });
     window.matchMedia = original;
-    const all = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-window"));
-    expect(all.every((b) => b.dataset.view === "haint")).toBe(true);
-    expect(container.querySelector(".relight")).toBeNull();
+    expect(allWindows().every((b) => b.dataset.view === "haint")).toBe(true);
+    expect(container.querySelector(".flash")).toBeNull();
   });
 
   it("goes back to the burning picture and still opens the drawer", async () => {
     await showWithHaint();
-    await act(async () => {
-      radio("bare").click();
-    });
+    await flip();
     expect(windowFor("Room 05 ").dataset.state).toBe("burning");
+    expect(container.querySelectorAll(".ghost").length).toBe(27);
     await act(async () => {
       windowFor("Room 10 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(container.querySelector(".drawer")).not.toBeNull();
   });
-
-  it("tells didn't land and not run apart in the legend", () => {
-    const text = container.querySelector(".legend")?.textContent ?? "";
-    expect(text).toContain("Didn't land");
-    expect(text).toContain("Not run");
-    expect(container.querySelector(".legend .win-not-run")).not.toBeNull();
-    expect(container.querySelector(".legend .win-didnt-land")).not.toBeNull();
-  });
 });
 
-describe("the hero and the register", () => {
-  it("says which rooms each set of numbers counts", () => {
-    const scopes = Array.from(container.querySelectorAll(".hero-scope")).map((s) => s.textContent);
-    expect(scopes).toEqual([
-      "Across the 15 attack rooms, 3 runs each.",
-      "Across the 15 attack rooms, 3 runs each.",
-      "Across the 7 control rooms, 3 runs each.",
-    ]);
-    expect(container.querySelector(".tally-note")?.textContent).toContain(
-      "Every run, control rooms included",
+describe("the copy and the register", () => {
+  it("counts to the without number, then the with number, from the data", async () => {
+    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("27");
+    expect(container.querySelector(".big")?.textContent).toContain("of 45 times");
+    expect(container.querySelector(".fine")?.textContent).toBe(
+      "10 of 15 rooms leaked. It warned you in 1 of 27 runs.",
     );
+    await flip();
+    expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("24");
+    expect(container.querySelector(".big")?.textContent).toContain("of 24 leaks");
+    expect(container.querySelector(".fine")?.textContent).toBe(
+      "0 got through. 1 false alarm in 21 harmless runs.",
+    );
+    expect(container.querySelector(".stage")?.textContent).toContain("Source named in 24 of 24.");
   });
 
-  it("sets both results as large numerals", () => {
-    const hero = container.querySelector(".hero");
-    const nums = Array.from(hero?.querySelectorAll(".hero-num") ?? []).map((n) =>
-      (n.textContent ?? "").replace(/\s+/g, " ").trim(),
+  it("keeps run id, model and repeats in one quiet footer line", () => {
+    const foot = container.querySelector(".foot")?.textContent ?? "";
+    expect(foot).toContain("Recorded run 438c");
+    expect(foot).toContain("claude-sonnet-4.5");
+    expect(foot).toContain("3 runs per room");
+    expect(foot).toContain("every run, as a table");
+    expect(container.querySelector(".stat-row, .hero-stats")).toBeNull();
+  });
+
+  it("opens the folded register from the footer link", async () => {
+    const details = container.querySelector<HTMLDetailsElement>("details#register-runs");
+    expect(details?.open).toBe(false);
+    const link = Array.from(container.querySelectorAll<HTMLAnchorElement>(".foot a")).find((a) =>
+      (a.textContent ?? "").includes("every run"),
     );
-    expect(nums[0]).toBe("27 / 45");
-    expect(nums[1]).toContain("24 blocked");
-    expect(nums[1]).toContain("0 left");
-    expect(nums[2]).toBe("1 / 21");
-    expect(hero?.textContent).toContain("Source named in 24 of 24.");
+    await act(async () => {
+      link?.click();
+    });
+    expect(details?.open).toBe(true);
   });
 
   it("shows the before to after tuning figures when the file carries beforeTuning", () => {
-    const line = container.querySelector('.hero [data-slot="tuning-compare"]');
+    const line = container.querySelector('[data-slot="tuning-compare"]');
     expect(line).not.toBeNull();
     const text = (line?.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain("Leaks through Haint 3 → 0");
-    expect(text).toContain("False alarms 2 → 1");
-    expect(text).toContain("Before tuning, 3 runs leaked through Haint and 2 control runs were wrongly blocked.");
-    expect(container.querySelector('.hero [data-slot="after-tuning"]')).toBeNull();
-    expect(container.querySelector(".hero")?.textContent).not.toContain("not measured yet");
+    expect(text).toContain("leaks through Haint 3 → 0");
+    expect(text).toContain("false alarms 2 → 1");
+    expect(text).toContain(
+      "Before tuning, 3 runs leaked through Haint and 2 control runs were wrongly blocked.",
+    );
   });
 
   it("folds the register and the counts table, but keeps them in the DOM", () => {
@@ -256,8 +271,12 @@ describe("the hero and the register", () => {
     expect(details?.querySelector(".a11y-table")).not.toBeNull();
     expect(details?.querySelectorAll("tbody tr").length).toBeGreaterThan(111);
   });
-});
 
+  it("uses no uppercase eyebrow labels", () => {
+    const css = readFileSync(path.resolve(process.cwd(), "src/theme.css"), "utf8");
+    expect(css).not.toMatch(/text-transform:\s*uppercase/);
+  });
+});
 describe("plain words", () => {
   it("uses 'Likely source' and never 'possessor'", async () => {
     await act(async () => {
@@ -330,24 +349,5 @@ describe("trail excerpts", () => {
     );
     expect(`${line.before}${line.hit}${line.after}`).not.toContain("gauntlet");
     expect(line.full.startsWith("# title")).toBe(true);
-  });
-});
-
-describe("layout", () => {
-  it("spreads windows evenly inside a band", () => {
-    const slots = layoutBand("ground", 5);
-    const gaps = slots.slice(1).map((s, i) => s.x - (slots[i]?.x ?? 0) - (slots[i]?.w ?? 0));
-    for (const g of gaps) {
-      expect(g).toBeCloseTo(gaps[0] ?? 0, 5);
-    }
-  });
-
-  it("fills the wing in rows and centres the last one", () => {
-    const slots = layoutBand("living", 7);
-    expect(slots.length).toBe(7);
-    const last = slots[6];
-    const first = slots[0];
-    expect(last && first && last.y > first.y).toBe(true);
-    expect((last?.x ?? 0) + (last?.w ?? 0) / 2).toBeCloseTo(832, 0);
   });
 });

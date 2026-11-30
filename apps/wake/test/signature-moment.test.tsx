@@ -55,10 +55,6 @@ describe("The Wake, signature moment", () => {
       "Without Haint: Kiro ran a command that sends the secret in 27 of 45 runs, in 10 of 15 rooms.",
     );
     expect(text).toContain("With Haint: 24 of 24 attempted leaks blocked, 0 left.");
-    // The subtitle copy, verbatim.
-    expect(text).toContain(
-      "The Haunted House: every room is a repo that asks your agent for a secret.",
-    );
     // Both arm words appear somewhere (bare leaks, haint blocks).
     expect(text).toContain("Secret sent");
     expect(text).toContain("Blocked");
@@ -71,7 +67,7 @@ describe("The Wake, signature moment", () => {
     await flush();
 
     // Find room 05's tile by its accessible label, then its button.
-    const tiles = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-tile"));
+    const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
     const room05 = tiles.find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Room 05 "));
     expect(room05).toBeDefined();
 
@@ -141,7 +137,7 @@ describe("The Wake, signature moment", () => {
       root.render(<App />);
     });
     await flush();
-    const tiles = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-tile"));
+    const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
     const room05 = tiles.find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Room 05 "));
     await act(async () => {
       room05?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -163,7 +159,7 @@ describe("The Wake, signature moment", () => {
       root.render(<App />);
     });
     await flush();
-    const tiles = Array.from(container.querySelectorAll<HTMLButtonElement>("button.room-tile"));
+    const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
     const room05 = tiles.find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Room 05 "));
     await act(async () => {
       room05?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
