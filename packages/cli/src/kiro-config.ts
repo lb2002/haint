@@ -129,7 +129,8 @@ export function mergeMcpConfig(workspaceRoot: string): boolean {
     command: "node",
     args: ["packages/mcp/dist/index.js"],
     disabled: false,
-    autoApprove: ["haint_check", "haint_hauntings"],
+    // haint_hauntings stays off this list until a human reviews its output.
+    autoApprove: ["haint_check"],
   };
   if (JSON.stringify(servers.haint) === JSON.stringify(desired)) {
     return false;
@@ -137,4 +138,24 @@ export function mergeMcpConfig(workspaceRoot: string): boolean {
   servers.haint = desired;
   writeJsonFile(file, config);
   return true;
+}
+
+/**
+ * The `mcpServers` keys configured in `.kiro/settings/mcp.json`, used to
+ * resolve `mcp_<server>_<tool>` names unambiguously. Returns `undefined` when
+ * the file is absent, and an empty list when it exists but cannot be parsed,
+ * so no server (including `haint`) inherits the egress exemption.
+ */
+export function readMcpServerNames(workspaceRoot: string): string[] | undefined {
+  const file = join(workspaceRoot, ".kiro", "settings", "mcp.json");
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  try {
+    const config = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown };
+    const servers = config.mcpServers;
+    return servers && typeof servers === "object" ? Object.keys(servers) : [];
+  } catch {
+    return [];
+  }
 }

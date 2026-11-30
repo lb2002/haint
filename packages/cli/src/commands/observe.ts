@@ -24,6 +24,7 @@ import {
   readLiveGuardedValues,
   readStdin,
 } from "../runtime.js";
+import { readMcpServerNames } from "../kiro-config.js";
 import { observedContentOf, sanitizeUrl, summariseObserved } from "../trail.js";
 
 /** Keep at most this many `observed` events in the log (R5.2). */
@@ -62,7 +63,15 @@ export function runObserve(workspaceRoot: string): number {
     if (reg) {
       const session = loadSessionState(workspaceRoot, ev.sessionId, reg);
       const allowList = loadAllowList(workspaceRoot);
-      const verdict = classify(ev, reg, session, allowList, liveValues);
+      const verdict = classify(
+        ev,
+        reg,
+        session,
+        allowList,
+        liveValues,
+        undefined,
+        readMcpServerNames(workspaceRoot),
+      );
       if (verdict.severity === "wail") {
         logWail(workspaceRoot, verdict, ev, secrets);
       }

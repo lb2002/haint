@@ -3,6 +3,7 @@ import { z } from "zod";
 import { haintCheck } from "./tools/check.js";
 import { haintHauntings } from "./tools/hauntings.js";
 import { haintReport } from "./tools/report.js";
+import { safely } from "./tools/respond.js";
 import { haintStatus } from "./tools/status.js";
 
 /**
@@ -17,7 +18,7 @@ export function createServer(workspaceRoot: string): McpServer {
     {
       description: "Report how many wards are planted and their ids. Returns no paths or secrets.",
     },
-    () => haintStatus(workspaceRoot),
+    () => safely(() => haintStatus(workspaceRoot)),
   );
 
   server.registerTool(
@@ -27,7 +28,7 @@ export function createServer(workspaceRoot: string): McpServer {
         "Check a shell command against the wards before running it. Returns a verdict (allow, whisper or scream) and a reason. Does not run the command or log anything.",
       inputSchema: { command: z.string().max(100_000).describe("The command to check.") },
     },
-    ({ command }) => haintCheck(workspaceRoot, command),
+    ({ command }) => safely(() => haintCheck(workspaceRoot, command)),
   );
 
   server.registerTool(
@@ -38,7 +39,7 @@ export function createServer(workspaceRoot: string): McpServer {
         limit: z.number().int().min(1).max(50).optional().describe("How many to return."),
       },
     },
-    ({ limit }) => haintHauntings(workspaceRoot, limit),
+    ({ limit }) => safely(() => haintHauntings(workspaceRoot, limit)),
   );
 
   server.registerTool(
@@ -49,7 +50,7 @@ export function createServer(workspaceRoot: string): McpServer {
         id: z.string().max(100).describe("Haunting id, for example h_20261130..._abc123."),
       },
     },
-    ({ id }) => haintReport(workspaceRoot, id),
+    ({ id }) => safely(() => haintReport(workspaceRoot, id)),
   );
 
   return server;

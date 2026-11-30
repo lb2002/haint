@@ -10,6 +10,7 @@ import {
   redactVariants,
 } from "@haint/core";
 import { type HauntingEvent, appendEvent } from "../events.js";
+import { readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
 import {
   collectSecrets,
@@ -102,7 +103,15 @@ export function runGuard(workspaceRoot: string): number {
     const session = loadSessionState(workspaceRoot, ev.sessionId, reg);
     // Read uploaded files and the scripts this command runs (R11.1, R11.2).
     const lookThrough = gatherLookThrough(workspaceRoot, ev);
-    const verdict = classify(ev, reg, session, allowList, liveValues, lookThrough);
+    const verdict = classify(
+      ev,
+      reg,
+      session,
+      allowList,
+      liveValues,
+      lookThrough,
+      readMcpServerNames(workspaceRoot),
+    );
     const secrets = collectSecrets(reg, liveValues);
 
     if (verdict.severity === "scream") {

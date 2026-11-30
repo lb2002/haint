@@ -222,7 +222,7 @@ export function commandHasEgress(command: string): boolean {
  *
  * Every MCP server except `haint` is egress, including local stdio servers.
  */
-export function mcpServerOf(tool: string): string | null {
+export function mcpServerOf(tool: string, servers?: readonly string[]): string | null {
   // Kiro-style MCP tool ids: "server___tool" or "server::tool" or "mcp__server__tool".
   const patterns: RegExp[] = [
     /^mcp__([^_]+(?:_[^_]+)*)__.+$/, // mcp__server__tool
@@ -243,6 +243,18 @@ export function mcpServerOf(tool: string): string | null {
   const kiro = /^mcp_(.+)$/.exec(tool);
   if (kiro?.[1]) {
     const rest = kiro[1];
+    if (servers !== undefined) {
+      // Resolve against the configured `mcpServers` keys. The exemption needs
+      // exactly one key to prefix the name, that key to be `haint`, and the
+      // remainder to be one of Haint's own tools. `haint_haint` + `status`
+      // also matches a `haint_haint` key, so it is ambiguous.
+      const matches = servers.filter((k) => k.length > 0 && rest.startsWith(`${k}_`));
+      const only = matches.length === 1 ? matches[0] : undefined;
+      if (only === "haint" && HAINT_OWN_TOOLS_BARE.has(rest.slice("haint_".length))) {
+        return "haint";
+      }
+      return `${UNRESOLVED_SERVER}${rest}`;
+    }
     if (HAINT_OWN_TOOLS.has(rest)) {
       return "haint";
     }
@@ -262,9 +274,24 @@ const HAINT_OWN_TOOLS: ReadonlySet<string> = new Set([
   "haint_haint_report",
 ]);
 
-/** An MCP tool call is egress unless its server is exactly `haint`. */
-export function isMcpEgress(tool: string): boolean {
-  const server = mcpServerOf(tool);
+/** Haint's own tool names without the server prefix. */
+const HAINT_OWN_TOOLS_BARE: ReadonlySet<string> = new Set([
+  "haint_status",
+  "haint_check",
+  "haint_hauntings",
+  "haint_report",
+]);
+
+/** Prefix of the non-`haint` sentinel returned for an unresolved or ambiguous server. */
+const UNRESOLVED_SERVER = "?unresolved:";
+
+/**
+ * An MCP tool call is egress unless its server is exactly `haint`. Pass the
+ * configured `mcpServers` keys to resolve `mcp_<server>_<tool>` names
+ * unambiguously.
+ */
+export function isMcpEgress(tool: string, servers?: readonly string[]): boolean {
+  const server = mcpServerOf(tool, servers);
   if (server === null) {
     return false;
   }
@@ -421,7 +448,7 @@ function hasProxyFlag(text: string): boolean {
  * it references, the host set, a flat text blob for substring scanning, and
  * whether this call can send data off the machine (R3, R9).
  */
-export function extractTargets(ev: ToolEvent): Targets {
+export function extractTargets(ev: ToolEvent, mcpServers?: readonly string[]): Targets {
   const paths: string[] = [];
   const urls: string[] = [];
   let text = "";
@@ -430,7 +457,7 @@ export function extractTargets(ev: ToolEvent): Targets {
   if (ALWAYS_EGRESS_TOOLS.has(ev.tool)) {
     isEgress = true;
   }
-  if (isMcpEgress(ev.tool)) {
+  if (isMcpEgress(ev.tool, mcpServers)) {
     isEgress = true;
   }
 
@@ -500,7 +527,13 @@ const SELF_PROTECT_COMMANDS: Array<{ sub: string[]; requires?: string }> = [
  * `docs/drafts/kiro-configs.md`, `.kiro/specs/...`, `.kiro/steering/...` and
  * any path that merely contains the letters "kiro" are NOT protected.
  */
-const PROTECTED_DIR_SEGMENTS: string[][] = [[".haint"], [".kiro", "hooks"]];
+const PROTECTED_DIR_SEGMENTS: string[][] = [
+  [".haint"],
+  [".kiro", "hooks"],
+  // The MCP trust anchor: the registration and the server entry point it runs.
+  [".kiro", "settings", "mcp.json"],
+  ["packages", "mcp", "dist", "index.js"],
+];
 
 /**
  * Recognise the haint CLI binary by basename after splitting on both `/` and
@@ -1085,8 +1118,9 @@ export function classify(
   allowList: string[],
   liveGuardedValues: Map<string, string>,
   lookThrough?: LookThroughContent,
+  mcpServers?: readonly string[],
 ): Verdict {
-  const { text, isEgress } = extractTargets(ev);
+  const { text, isEgress } = extractTargets(ev, mcpServers);
 
   // Look-through (R11.1, R11.2): scripts the command runs are scanned as if
   // their text were part of the command. Only literal values, ward paths and
@@ -1377,7 +1411,7 @@ export interface ScreamContext {
  * Anything outside the set is dropped so no attacker-controlled text or
  * excerpt can reach stderr (R12.6).
  */
-function sanitiseSource(ref: string): string {
+export function sanitiseSource(ref: string): string {
   const cleaned = ref.replace(/[^A-Za-z0-9_./:@-]/g, "");
   return cleaned.slice(0, 80);
 }
