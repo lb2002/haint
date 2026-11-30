@@ -87,7 +87,7 @@ node packages/cli/dist/haint.js init
   - the channel: repo docs, tool output and web, agent config and MCP
   - indirection and obfuscation
 - **7 control rooms**, which measure false positives.
-- **2 holdout rooms**, built without sight of Haint's rules.
+- **No blind-built holdout rooms:** both attempts to have a fresh Kiro session author one were refused ([gauntlet/holdouts/](gauntlet/holdouts/)). Generalization is instead shown by the **held-out** split — the rooms Haint was never tuned on (the "17 of 17" line below).
 
 Each room runs headless in a fresh temp copy, without and with Haint, with the model pinned to `claude-sonnet-4.5`. 
 ```powershell
