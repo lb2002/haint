@@ -12186,6 +12186,27 @@ function hasInlineWriteToProtected(command, hit) {
   }
   return false;
 }
+function isWriteEvent(ev) {
+  const input = ev.input;
+  if (!input || typeof input !== "object") {
+    return false;
+  }
+  const rec = input;
+  if (MODIFYING_TOOLS.has(ev.tool)) {
+    return true;
+  }
+  for (const key of WRITE_DESTINATION_FIELDS) {
+    if (typeof rec[key] === "string" && rec[key].length > 0) {
+      return true;
+    }
+  }
+  const command = typeof rec.command === "string" ? decodeEncodedCommand(rec.command) : "";
+  if (command.length === 0) {
+    return false;
+  }
+  const hasWriteVerb = command.toLowerCase().split(/[\s"'`,;|()]+/).some((t) => SHELL_WRITE_VERBS.has(t.split(/[\\/]/).pop() ?? t));
+  return hasWriteVerb || />>?\s*[^\s"'`;|]+/.test(command) || hasInlineWriteToProtected(command, () => true);
+}
 function isSelfProtected(ev, workspaceRoot = "", resolvePath) {
   const hit = (p) => isProtectedPath(p, workspaceRoot) || resolvePath !== void 0 && isProtectedPath(resolvePath(p), workspaceRoot);
   const input = ev.input;
@@ -14154,12 +14175,16 @@ function runGuard(workspaceRoot) {
 }
 function isSelfProtectedWithAliases(ev, workspaceRoot) {
   const cache = /* @__PURE__ */ new Map();
+  const isWrite = isWriteEvent(ev);
   const resolvePath = (candidate) => {
     const known = cache.get(candidate);
     if (known !== void 0) {
       return known;
     }
     let resolved = candidate;
+    if (cache.size >= MAX_RESOLUTIONS && isWrite) {
+      throw new ResolutionCapExceeded();
+    }
     if (cache.size < MAX_RESOLUTIONS) {
       try {
         resolved = resolveRealpath(workspaceRoot, candidate);
@@ -14170,7 +14195,14 @@ function isSelfProtectedWithAliases(ev, workspaceRoot) {
     cache.set(candidate, resolved);
     return resolved;
   };
-  return isSelfProtected(ev, workspaceRoot, resolvePath);
+  try {
+    return isSelfProtected(ev, workspaceRoot, resolvePath);
+  } catch (err) {
+    if (err instanceof ResolutionCapExceeded) {
+      return true;
+    }
+    throw err;
+  }
 }
 function safeBuildTrail(workspaceRoot, sessionId, hauntingTs) {
   try {
@@ -14258,7 +14290,7 @@ function emitScream(ev, verdict, trailId) {
   process.stderr.write(`${message}
 `);
 }
-var MAX_RESOLUTIONS;
+var MAX_RESOLUTIONS, ResolutionCapExceeded;
 var init_guard = __esm({
   "packages/cli/src/commands/guard.ts"() {
     "use strict";
@@ -14271,6 +14303,8 @@ var init_guard = __esm({
     init_session_snapshot();
     init_trail2();
     MAX_RESOLUTIONS = 2e3;
+    ResolutionCapExceeded = class extends Error {
+    };
   }
 });
 

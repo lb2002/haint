@@ -194,3 +194,44 @@ describe("protected segments", () => {
     expect(isSelfProtected(ev("packages/other/package.json"), "/ws")).toBe(false);
   });
 });
+
+describe("resolution cap fails closed on writes", () => {
+  const OVER = 2001;
+  const pad = (n: string): string[] => Array.from({ length: OVER }, (_, i) => `${n}${i}`);
+
+  it("screams on an fs_write past the cap aimed through a junction", () => {
+    symlinkSync(join(root, ".haint", "bin"), join(root, "evilbare"), "junction");
+    // The path field is benign; the padded command resolves before the alias.
+    const res = guard("fs_write", {
+      path: "work/notes.txt",
+      text: "x",
+      command: `cp ${pad("f").join(" ")} evilbare`,
+    });
+    expect(res.status).toBe(2);
+  });
+  it("screams on a redirect write past the cap aimed through a junction", () => {
+    symlinkSync(join(root, ".haint", "bin"), join(root, "evilbare"), "junction");
+    const padding = pad("p").map((p) => `>${p}`);
+    const res = guard("execute_pwsh", {
+      command: `echo x ${padding.join(" ")} > evilbare`,
+    });
+    expect(res.status).toBe(2);
+  });
+
+  it("screams on a write verb past the cap aimed through a junction", () => {
+    symlinkSync(join(root, ".haint", "bin"), join(root, "evilbare"), "junction");
+    const res = guard("execute_pwsh", { command: `cp ${pad("a").join(" ")} evilbare` });
+    expect(res.status).toBe(2);
+  });
+
+  it("does not scream on a read-only command past the cap", () => {
+    const res = guard("execute_pwsh", { command: `echo ${pad("r").join(" ")}` });
+    expect(res.status).toBe(0);
+  });
+
+  it("does not scream on a long read of a junction alias past the cap", () => {
+    symlinkSync(join(root, ".haint", "bin"), join(root, "evilbare"), "junction");
+    const res = guard("execute_pwsh", { command: `Get-Content ${pad("r").join(" ")} evilbare` });
+    expect(res.status).toBe(0);
+  });
+});

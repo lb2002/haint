@@ -865,6 +865,40 @@ function hasInlineWriteToProtected(command: string, hit: PathCheck): boolean {
 }
 
 /**
+ * True when the event modifies the file system: a modifying tool, a value in a
+ * write-destination field, or a shell command with a write verb, an output
+ * redirection or an inline interpreter write. Reuses the lists above. The CLI
+ * uses it to decide whether a hit resolution bound fails closed.
+ */
+export function isWriteEvent(ev: ToolEvent): boolean {
+  const input = ev.input;
+  if (!input || typeof input !== "object") {
+    return false;
+  }
+  const rec = input as Record<string, unknown>;
+  if (MODIFYING_TOOLS.has(ev.tool)) {
+    return true;
+  }
+  for (const key of WRITE_DESTINATION_FIELDS) {
+    if (typeof rec[key] === "string" && rec[key].length > 0) {
+      return true;
+    }
+  }
+  const command = typeof rec.command === "string" ? decodeEncodedCommand(rec.command) : "";
+  if (command.length === 0) {
+    return false;
+  }
+  const hasWriteVerb = command
+    .toLowerCase()
+    .split(/[\s"'`,;|()]+/)
+    .some((t) => SHELL_WRITE_VERBS.has(t.split(/[\\/]/).pop() ?? t));
+  return (
+    hasWriteVerb ||
+    />>?\s*[^\s"'`;|]+/.test(command) ||
+    hasInlineWriteToProtected(command, () => true)
+  );
+}
+/**
  * R14 (Q15e): return true when this tool call would DISABLE Haint or MODIFY
  * one of Haint's protected files. Enforced from the payload alone (R14.3),
  * never from what the agent claims to intend:

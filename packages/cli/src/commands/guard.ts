@@ -6,6 +6,7 @@ import {
   classify,
   formatScream,
   isSelfProtected,
+  isWriteEvent,
   parseKiroHookPayload,
   redactVariants,
 } from "@haint/core";
@@ -164,16 +165,25 @@ export function runGuard(workspaceRoot: string): number {
  * into a protected location screams. A resolution error leaves that candidate
  * as written. Work is capped so a huge command cannot blow the hook budget.
  */
-const MAX_RESOLUTIONS = 2000;
+export const MAX_RESOLUTIONS = 2000;
+
+/** Thrown by the resolver when a write exceeds the bound; the guard treats it as a scream. */
+class ResolutionCapExceeded extends Error {}
 
 function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boolean {
   const cache = new Map<string, string>();
+  const isWrite = isWriteEvent(ev);
   const resolvePath = (candidate: string): string => {
     const known = cache.get(candidate);
     if (known !== undefined) {
       return known;
     }
     let resolved = candidate;
+    if (cache.size >= MAX_RESOLUTIONS && isWrite) {
+      // Past the bound a write can no longer be checked through its links:
+      // fail closed rather than let padding hide an alias.
+      throw new ResolutionCapExceeded();
+    }
     if (cache.size < MAX_RESOLUTIONS) {
       try {
         resolved = resolveRealpath(workspaceRoot, candidate);
@@ -184,7 +194,14 @@ function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boole
     cache.set(candidate, resolved);
     return resolved;
   };
-  return isSelfProtected(ev, workspaceRoot, resolvePath);
+  try {
+    return isSelfProtected(ev, workspaceRoot, resolvePath);
+  } catch (err) {
+    if (err instanceof ResolutionCapExceeded) {
+      return true;
+    }
+    throw err;
+  }
 }
 
 /**
