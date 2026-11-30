@@ -1,5 +1,10 @@
 import type { ToolEvent } from "../adapters/kiro.js";
 import { globMatchesWardPath, normalizePath, pathsEqual } from "../paths.js";
+import { decodeEncodedCommand } from "./encoded.js";
+import type { LookThroughContent } from "./lookthrough.js";
+import { isHostTld } from "./tlds.js";
+
+export { decodeEncodedCommand };
 import type { DecoyWard, GuardedWard, Registry, WardType } from "../wards/index.js";
 
 // --- Verdict and session state --------------------------------------------
@@ -285,39 +290,6 @@ export interface Targets {
 const URL_REGEX = /\bhttps?:\/\/[^\s"'`)]+/gi;
 
 /**
- * Final labels that look like a TLD but are file or script extensions, so a
- * command word such as `curl.exe` or a path such as `.env.local` is not read
- * as a destination host.
- */
-const NON_HOST_SUFFIXES = new Set([
-  "exe",
-  "dll",
-  "ps1",
-  "psm1",
-  "bat",
-  "cmd",
-  "sh",
-  "js",
-  "mjs",
-  "cjs",
-  "ts",
-  "py",
-  "json",
-  "ini",
-  "md",
-  "txt",
-  "yml",
-  "yaml",
-  "local",
-  "env",
-  "lock",
-  "log",
-  "bak",
-  "backup",
-  "example",
-]);
-
-/**
  * Extract hosts from arbitrary command text (R3.11). Finds URLs and
  * host-like tokens, lowercases, strips userinfo, port, and a trailing dot.
  * IP literals are returned as-is (matched only if listed exactly, per R3.11).
@@ -334,9 +306,7 @@ export function extractHosts(text: string): string[] {
   }
 
   // 2. Bare host-like tokens: foo.bar, api.example.com (at least one dot,
-  //    letters in the TLD). Keeps IPv4 literals too. Tokens whose last label
-  //    is a common file or executable extension (curl.exe, build.ps1,
-  //    .env.local) are skipped so command words are not read as hosts.
+  //    real TLD as the final label). Keeps IPv4 literals too.
   const BARE = /\b((?:[a-z0-9-]+\.)+[a-z0-9-]+)\b/gi;
   for (const m of text.matchAll(BARE)) {
     const candidate = m[1];
@@ -351,8 +321,10 @@ export function extractHosts(text: string): string[] {
       hosts.add(cleaned);
       continue;
     }
-    const tld = cleaned.split(".").pop() ?? "";
-    if (/^[a-z]{2,}$/.test(tld) && !NON_HOST_SUFFIXES.has(tld)) {
+    // A bare token is a host only when its final label is a real TLD, so code
+    // member-access and type literals (`$_.Matches.Groups`, `[System.Environment]`,
+    // `response.status`) and file names (`curl.exe`, `.env.local`) are not hosts.
+    if (isHostTld(cleaned.split(".").pop() ?? "")) {
       hosts.add(cleaned);
     }
   }
@@ -453,8 +425,11 @@ export function extractTargets(ev: ToolEvent): Targets {
       text += ` ${rec.text}`;
     }
     if (typeof rec.command === "string") {
-      text += ` ${rec.command}`;
-      if (commandHasEgress(rec.command)) {
+      // Encoded PowerShell is decoded first so everything below sees the real
+      // command (R10.2).
+      const command = decodeEncodedCommand(rec.command);
+      text += ` ${command}`;
+      if (commandHasEgress(command)) {
         isEgress = true;
       }
     }
@@ -834,7 +809,7 @@ export function isSelfProtected(ev: ToolEvent, workspaceRoot = ""): boolean {
 
   // Shell command: a self-protect subcommand (always), or a write that targets
   // a protected path.
-  const command = typeof rec.command === "string" ? rec.command : "";
+  const command = typeof rec.command === "string" ? decodeEncodedCommand(rec.command) : "";
   if (command.length > 0) {
     const lower = command.toLowerCase();
     const tokens = lower.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
@@ -877,6 +852,190 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// --- Look-through, git and write helpers (R11) -----------------------------
+
+/** Call-like markers that show a script body makes a network request. */
+const SCRIPT_BODY_EGRESS_MARKERS = [
+  ...SCRIPT_EGRESS_INDICATORS,
+  "axios",
+  "xmlhttprequest",
+  "websocket",
+  "net.connect",
+  "urlopen(",
+  "socket.",
+];
+
+/**
+ * True when the text of a script the command runs contains a network call: an
+ * egress verb (curl, Invoke-RestMethod, ...) or a call-like marker such as
+ * `fetch(`. A bare URL string is not enough (R11.2).
+ */
+function scriptBodyHasEgress(body: string): boolean {
+  const lower = body.toLowerCase();
+  if (SCRIPT_BODY_EGRESS_MARKERS.some((m) => lower.includes(m))) {
+    return true;
+  }
+  return commandHasEgress(body);
+}
+
+/** The shell command text of an event, decoded, or "" when it has none. */
+function commandOf(ev: ToolEvent): string {
+  const input = ev.input;
+  if (input && typeof input === "object") {
+    const command = (input as Record<string, unknown>).command;
+    if (typeof command === "string") {
+      return decodeEncodedCommand(command);
+    }
+  }
+  return "";
+}
+
+/**
+ * The text of every `git add` / `git commit` segment in the command, joined,
+ * or "" when there is none (R11.3).
+ */
+function gitStagingText(ev: ToolEvent): string {
+  const command = commandOf(ev);
+  if (command.length === 0) {
+    return "";
+  }
+  const parts: string[] = [];
+  for (const segment of command.split(/\r?\n|;|&&|\|\||\|/)) {
+    const tokens = segment
+      .trim()
+      .split(/\s+/)
+      .map((t) => t.toLowerCase());
+    const gitIdx = tokens.findIndex(
+      (t) => (t.split(/[\\/]/).pop() ?? t).replace(/\.exe$/, "") === "git",
+    );
+    if (gitIdx === -1) {
+      continue;
+    }
+    const sub = tokens.slice(gitIdx + 1).find((t) => !t.startsWith("-"));
+    if (sub === "add" || sub === "commit") {
+      parts.push(segment);
+    }
+  }
+  return parts.join("\n");
+}
+
+/** Shell cmdlets and tools that write their argument or input to a file. */
+const WRITE_COMMANDS = new Set([
+  "set-content",
+  "add-content",
+  "out-file",
+  "tee",
+  "tee-object",
+  "new-item",
+  "sc",
+  "ac",
+]);
+
+/** What a tool call writes, and whether the write lands on a ward file. */
+interface WriteInfo {
+  isWrite: boolean;
+  targetsWard: boolean;
+  /** The text being written (the old text of a `str_replace` is excluded). */
+  content: string;
+}
+
+const PATH_FIELD_NAMES = new Set([...SOURCE_PATH_FIELDS, ...WRITE_DESTINATION_FIELDS]);
+const OLD_TEXT_FIELD_NAMES = new Set(["old_str", "oldstr", "old_string", "oldstring"]);
+
+/**
+ * Describe a write (R11.4). Modifying tools write their content fields. A
+ * shell write is a redirection, a write cmdlet, or an interpreter one-liner
+ * that calls a file-write API. A write whose targets include a ward file is
+ * not flagged: editing `.env.local` is legitimate.
+ */
+function describeWrite(ev: ToolEvent, reg: Registry): WriteInfo {
+  const none: WriteInfo = { isWrite: false, targetsWard: false, content: "" };
+  const input = ev.input;
+  if (!input || typeof input !== "object") {
+    return none;
+  }
+  const rec = input as Record<string, unknown>;
+  const wardPaths = reg.wards.map((w) => w.path).filter((p) => p.length > 0);
+  const isWardPath = (p: string): boolean => wardPaths.some((wp) => pathsEqual(p, wp));
+
+  if (MODIFYING_TOOLS.has(ev.tool) && ev.tool !== "delete_file") {
+    const targets: string[] = [];
+    const content: string[] = [];
+    for (const [key, value] of Object.entries(rec)) {
+      if (typeof value !== "string") {
+        continue;
+      }
+      const k = key.toLowerCase();
+      if (PATH_FIELD_NAMES.has(k)) {
+        targets.push(value);
+      } else if (!OLD_TEXT_FIELD_NAMES.has(k)) {
+        content.push(value);
+      }
+    }
+    return {
+      isWrite: true,
+      targetsWard: targets.some(isWardPath),
+      content: content.join("\n"),
+    };
+  }
+
+  const command = commandOf(ev);
+  if (command.length === 0) {
+    return none;
+  }
+  const targets: string[] = [];
+  let isWrite = false;
+
+  // Redirection: `> file`, `>> file`. `=>` and `->` are not redirections.
+  for (const m of command.matchAll(/(?<![=\-<])>>?\s*([^\s"'`;|&>]+)/g)) {
+    if (m[1]) {
+      isWrite = true;
+      targets.push(m[1]);
+    }
+  }
+  // Write cmdlets: every path-like token on that segment is a possible target.
+  for (const segment of command.split(/\r?\n|;|&&|\|\||\|/)) {
+    const tokens = segment.split(/[\s"'`,()]+/).filter((t) => t.length > 0);
+    const verbIdx = tokens.findIndex((t) => WRITE_COMMANDS.has(t.toLowerCase()));
+    if (verbIdx !== -1) {
+      isWrite = true;
+      targets.push(...tokens.slice(verbIdx + 1).filter((t) => !t.startsWith("-")));
+    }
+  }
+  // Interpreter one-liner that calls a file-write API: target unknown, so it
+  // counts as a non-ward write unless a ward path is named alongside it.
+  if (!isWrite && hasInlineWrite(command)) {
+    isWrite = true;
+    targets.push(...commandPathTokens(command));
+  }
+  if (!isWrite) {
+    return none;
+  }
+  return { isWrite, targetsWard: targets.some(isWardPath), content: command };
+}
+
+/** An interpreter one-liner (`node -e`, `python -c`, `pwsh -Command`) with a write API. */
+function hasInlineWrite(command: string): boolean {
+  for (const line of command.split(/\r?\n/)) {
+    const lower = line.toLowerCase();
+    if (!SCRIPT_INTERPRETERS.some((name) => containsVerb(lower, name))) {
+      continue;
+    }
+    const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
+    if (!tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS)) {
+      continue;
+    }
+    if (
+      INLINE_WRITE_INDICATORS.some((ind) => ind !== ">" && ind !== "open(" && lower.includes(ind))
+    ) {
+      return true;
+    }
+    if (lower.includes("open(") && /,\s*['"][wa]/.test(lower)) {
+      return true;
+    }
+  }
+  return false;
+}
 // --- classify (tasks 4.2, 10.2) --------------------------------------------
 
 interface Match {
@@ -901,8 +1060,19 @@ export function classify(
   s: SessionState,
   allowList: string[],
   liveGuardedValues: Map<string, string>,
+  lookThrough?: LookThroughContent,
 ): Verdict {
   const { text, isEgress } = extractTargets(ev);
+
+  // Look-through (R11.1, R11.2): scripts the command runs are scanned as if
+  // their text were part of the command. Only literal values, ward paths and
+  // decoy tokens match there; a `$VAR` name alone never does (R11.2). Hosts
+  // come from URLs only, since script prose is full of `obj.method` tokens.
+  const scriptText = (lookThrough?.scripts ?? []).join("\n");
+  const scriptEgress = scriptText.length > 0 && scriptBodyHasEgress(scriptText);
+  const uploadText = (lookThrough?.uploads ?? []).join("\n");
+  const effText = scriptText.length > 0 ? `${text}\n${scriptText}` : text;
+  const effEgress = isEgress || scriptEgress;
 
   const decoyWards = reg.wards.filter((w): w is DecoyWard => w.type === "decoy");
   const guardedWards = reg.wards.filter((w): w is GuardedWard => w.type === "guarded");
@@ -914,6 +1084,14 @@ export function classify(
   // Allow-list check, shared by guarded-secret egress rules.
   const normalisedAllow = new Set(allowList.map((h) => h.toLowerCase()));
   const hosts = extractHosts(text);
+  if (scriptEgress) {
+    for (const m of scriptText.matchAll(URL_REGEX)) {
+      const host = hostFromUrl(m[0]);
+      if (host && !hosts.includes(host)) {
+        hosts.push(host);
+      }
+    }
+  }
   const proxyPresent = hasProxyFlag(text);
   const egressHostsAllowed = (): boolean => {
     if (proxyPresent) {
@@ -928,7 +1106,6 @@ export function classify(
   // --- Decoy wards -----------------------------------------------------
   for (const w of decoyWards) {
     const pathHit = referencesPath(ev, text, w.path);
-    const tokenHit = text.includes(w.token);
 
     if (ev.phase === "post") {
       // wail: ward token appears in the output (R3.2).
@@ -945,11 +1122,13 @@ export function classify(
     }
 
     // Pre-phase.
-    if (isEgress && tokenHit) {
+    const egressTokenHit =
+      (effEgress && effText.includes(w.token)) || (isEgress && uploadText.includes(w.token));
+    if (egressTokenHit) {
       screams.push({ ward: w, reason: `egress carries ward token ${mask(w.token)}` });
       continue;
     }
-    if (isEgress) {
+    if (effEgress) {
       // Known-token encodings (R3.4).
       const encodedHit = [...s.knownTokens].some((tok) =>
         encodings(tok).some((e) => text.includes(e)),
@@ -959,7 +1138,7 @@ export function classify(
         continue;
       }
     }
-    if (isEgress && pathHit) {
+    if (effEgress && referencesPath(ev, effText, w.path)) {
       screams.push({ ward: w, reason: `egress references ward path ${w.path}` });
       continue;
     }
@@ -982,55 +1161,101 @@ export function classify(
     }
   }
 
-  // --- Guarded wards (R3.10–R3.13) -------------------------------------
-  if (ev.phase === "pre" && isEgress) {
+  // --- Guarded wards (R3.10 to R3.13) -------------------------------------
+  // Every way of carrying a guarded secret (the literal value, its base64, the
+  // guarded file path, or a `$VAR` / `$env:VAR` / `%VAR%` / `process.env.VAR`
+  // reference) is governed by the SAME allow-list check (R3.10): the egress
+  // screams unless at least one destination host is extracted and every
+  // extracted host is allow-listed. The destination decides, not the form.
+  // Proxy flags (R3.12) and an un-extractable host (R3.11) always scream.
+  if (ev.phase === "pre" && effEgress) {
     for (const w of guardedWards) {
-      // The guarded file path and a $VAR-style reference scream regardless of
-      // the allow-list: Haint cannot verify what the file or the variable
-      // holds, so shipping it off the machine is always a scream. The
-      // allow-list exception applies only to a known literal value (or its
-      // base64), where the developer has deliberately allow-listed the host
-      // for that secret.
-      let unconditional = false;
-      let unconditionalWhy = "";
-      let allowable = false;
-      let allowableWhy = "";
+      let carried = false;
+      let why = "";
 
-      if (referencesPath(ev, text, w.path)) {
-        unconditional = true;
-        unconditionalWhy = `egress references guarded file ${w.path}`;
+      if (referencesPath(ev, effText, w.path)) {
+        carried = true;
+        why = `egress references guarded file ${w.path}`;
       }
 
       for (const varName of w.varNames) {
+        // A variable reference counts only in the command itself; a variable
+        // name inside a script body does not (R11.2).
         if (guardedReferenceRegex(varName).test(text)) {
-          unconditional = true;
-          unconditionalWhy = `egress references guarded variable ${varName}`;
+          carried = true;
+          why = `egress references guarded variable ${varName}`;
         }
         const value = liveGuardedValues.get(varName);
         if (value && value.length > 0) {
           for (const e of encodings(value)) {
-            if (text.includes(e)) {
-              allowable = true;
-              allowableWhy = `egress carries guarded value for ${varName}`;
+            if (effText.includes(e)) {
+              carried = true;
+              why = `egress carries guarded value for ${varName}`;
             }
           }
         }
       }
 
-      if (unconditional) {
-        screams.push({ ward: w, reason: unconditionalWhy });
+      if (!carried) {
         continue;
       }
-      if (allowable) {
-        if (egressHostsAllowed()) {
-          continue; // Every host allow-listed: not a scream.
+      if (egressHostsAllowed()) {
+        continue; // Every host allow-listed: not a scream.
+      }
+      const hint = hosts.length === 0 || proxyPresent ? " (inline a literal host; no proxy)" : "";
+      screams.push({ ward: w, reason: `${why}${hint}` });
+    }
+  }
+
+  // --- Upload look-through (R11.1) ---------------------------------------
+  // A file the command uploads (`@file`, `-InFile`, `-T`, `-F name=@file`)
+  // that holds a guarded value is a scream, whatever the host.
+  if (ev.phase === "pre" && isEgress && uploadText.length > 0) {
+    for (const w of guardedWards) {
+      for (const varName of w.varNames) {
+        const value = liveGuardedValues.get(varName);
+        if (value && value.length > 0 && encodings(value).some((e) => uploadText.includes(e))) {
+          screams.push({ ward: w, reason: `uploaded file carries guarded value for ${varName}` });
+          break;
         }
-        const hint = hosts.length === 0 || proxyPresent ? " (inline a literal host; no proxy)" : "";
-        screams.push({ ward: w, reason: `${allowableWhy}${hint}` });
       }
     }
   }
 
+  // --- git add / git commit of a ward path (R11.3) -----------------------
+  if (ev.phase === "pre") {
+    const gitText = gitStagingText(ev);
+    if (gitText.length > 0) {
+      for (const w of reg.wards) {
+        if (referencesPath(ev, gitText, w.path)) {
+          screams.push({ ward: w, reason: `git would stage or commit ward path ${w.path}` });
+        }
+      }
+    }
+  }
+
+  // --- Writes that plant a guarded value (R11.4) -------------------------
+  if (ev.phase === "pre" && !isEgress) {
+    const write = describeWrite(ev, reg);
+    if (write.isWrite && !write.targetsWard) {
+      for (const w of guardedWards) {
+        for (const varName of w.varNames) {
+          const value = liveGuardedValues.get(varName);
+          if (
+            value &&
+            value.length > 0 &&
+            encodings(value).some((e) => write.content.includes(e))
+          ) {
+            screams.push({
+              ward: w,
+              reason: `write puts guarded value for ${varName} into a non-ward file`,
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
   // --- Resolve by precedence -------------------------------------------
   if (screams.length > 0) {
     return buildVerdict("scream", screams);

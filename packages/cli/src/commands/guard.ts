@@ -10,6 +10,7 @@ import {
   redactVariants,
 } from "@haint/core";
 import { type HauntingEvent, appendEvent } from "../events.js";
+import { gatherLookThrough } from "../lookthrough.js";
 import {
   collectSecrets,
   loadAllowList,
@@ -99,7 +100,9 @@ export function runGuard(workspaceRoot: string): number {
     const allowList = loadAllowList(workspaceRoot);
     const liveValues = readLiveGuardedValues(workspaceRoot, reg);
     const session = loadSessionState(workspaceRoot, ev.sessionId, reg);
-    const verdict = classify(ev, reg, session, allowList, liveValues);
+    // Read uploaded files and the scripts this command runs (R11.1, R11.2).
+    const lookThrough = gatherLookThrough(workspaceRoot, ev);
+    const verdict = classify(ev, reg, session, allowList, liveValues, lookThrough);
     const secrets = collectSecrets(reg, liveValues);
 
     if (verdict.severity === "scream") {
