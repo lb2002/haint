@@ -6,6 +6,23 @@ import { runObserve } from "./commands/observe.js";
 import { runReport, runTrail } from "./commands/report.js";
 import { runVigil } from "./commands/vigil.js";
 
+type StartMcp = (workspaceRoot: string) => Promise<void>;
+
+/**
+ * Locate the MCP server. The single-file bundle registers it on globalThis;
+ * in a built workspace it sits next to this package (not a package dependency,
+ * because @haint/mcp already depends on @haint/cli).
+ */
+async function loadStartMcp(): Promise<StartMcp> {
+  const bundled = (globalThis as { __haintStartMcp?: StartMcp }).__haintStartMcp;
+  if (bundled) {
+    return bundled;
+  }
+  const url = new URL("../../mcp/dist/start.js", import.meta.url).href;
+  const mod = (await import(url)) as { startMcp: StartMcp };
+  return mod.startMcp;
+}
+
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
 
@@ -60,7 +77,8 @@ function main(argv: string[]): number {
           "  vigil              Stop hook: write the per-session vigil summary\n" +
           "  trail <id>         Show the possession trail for a haunting\n" +
           "  report <id>        Print a Markdown incident report for a haunting\n" +
-          "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n",
+          "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n" +
+          "  mcp                Start the Haint MCP server on stdio (for Kiro)\n",
       );
       return 0;
     default:
@@ -69,4 +87,17 @@ function main(argv: string[]): number {
   }
 }
 
-process.exit(main(process.argv.slice(2)));
+const args = process.argv.slice(2);
+if (args[0] === "mcp") {
+  // Long-running: stdio keeps the process alive, so do not call process.exit.
+  loadStartMcp()
+    .then((start) => start(process.cwd()))
+    .catch((err: unknown) => {
+      process.stderr.write(
+        `haint mcp failed to start: ${err instanceof Error ? err.message : String(err)}. Run "pnpm build" if you are working from source, then retry from the workspace root.\n`,
+      );
+      process.exit(1);
+    });
+} else {
+  process.exit(main(args));
+}

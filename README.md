@@ -64,10 +64,10 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
 Prerequisites: Node.js 22 or newer and Corepack (for pnpm).
 
 ```powershell
-npx github:lb2002/haint   # then run: haint init
+npx github:lb2002/haint init
 ```
 
-The published bin and bundle are finalised at publish time. Haint is not on npm. Until then, build from source ([github.com/lb2002/haint](https://github.com/lb2002/haint)):
+Haint is not on npm. `npx github:lb2002/haint mcp` (the Power's MCP server) and `… init` (plants the wards) are verified from a clean folder; but the guard hook that `init` writes points at the built CLI in the repo, so for **firing hooks** use the from-source install below (or set `HAINT_HOOK_CLI`). The fully-tested path is from source ([github.com/lb2002/haint](https://github.com/lb2002/haint)):
 
 ```powershell
 git clone https://github.com/lb2002/haint

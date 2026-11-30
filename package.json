@@ -2,6 +2,12 @@
   "name": "haint",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "haint": "bin/haint.mjs"
+  },
+  "files": [
+    "bin/haint.mjs"
+  ],
   "description": "Haint plants decoy secrets (wards) and trips an alarm when an AI coding agent reaches for one.",
   "license": "MIT",
   "type": "module",
@@ -10,13 +16,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "pnpm -r build && pnpm build:bundle",
+    "build:bundle": "node scripts/build-bundle.mjs",
     "test": "pnpm -r test",
     "lint": "biome check .",
     "format": "biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
+    "esbuild": "0.24.2",
     "@types/node": "22.10.5",
     "typescript": "5.7.3",
     "vitest": "2.1.8",
