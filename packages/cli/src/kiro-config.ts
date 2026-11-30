@@ -1,5 +1,14 @@
-import { copyFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, isAbsolute, join, resolve } from "node:path";
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { ensureDirFor, writeJsonFile } from "./store.js";
 
 interface HookFile {
@@ -43,10 +52,6 @@ export interface HaintEntry {
   mcpArgs: string[];
 }
 
-function toForwardSlashes(p: string): string {
-  return p.replace(/\\/g, "/");
-}
-
 function unquote(s: string): string {
   const t = s.trim();
   return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t;
@@ -56,11 +61,14 @@ function unquote(s: string): string {
  * Resolve the entry that hooks and MCP run, in precedence order:
  *  1. `HAINT_HOOK_CLI` (the gauntlet harness), used verbatim for hooks and
  *     applied to the MCP entry as well.
- *  2. Source checkout: the built CLI resolves in the workspace, so keep the
- *     workspace-relative commands.
+ *  2. Source checkout: only when init is itself running from the workspace's
+ *     built CLI (the realpaths match) and the built MCP entry exists. A file
+ *     that merely sits at that path in a cloned repo does not qualify.
  *  3. Bundle / npx: copy the running bundle (`bundlePath`, normally
  *     `process.argv[1]`, symlinks resolved) into the protected
- *     `.haint/bin/haint.mjs` and point everything at it by absolute path.
+ *     `.haint/bin/haint.mjs` and point everything at it by a workspace-relative
+ *     command (hooks run from the workspace root, so no absolute path, and no
+ *     shell metacharacters from the path, are ever written).
  * Throws with a clear message rather than returning an entry that would make
  * the guard hook fail open.
  */
@@ -81,7 +89,7 @@ export function resolveHaintEntry(
     return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
   }
 
-  if (existsSync(join(workspaceRoot, SOURCE_CLI))) {
+  if (isRunningFromSourceCli(workspaceRoot, bundlePath)) {
     return {
       hookPrefix: `node ${SOURCE_CLI}`,
       mcpCommand: "node",
@@ -111,19 +119,73 @@ export function resolveHaintEntry(
   }
   const target = join(workspaceRoot, BUNDLE_COPY);
   try {
+    assertSafeCopyTarget(workspaceRoot, target);
     ensureDirFor(target);
-    copyFileSync(source, target);
+    // Re-check after the directories exist, then replace the target.
+    assertSafeCopyTarget(workspaceRoot, target);
+    rmSync(target, { force: true });
+    copyFileSync(source, target, constants.COPYFILE_EXCL);
   } catch (err) {
     throw new Error(
       `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`,
     );
   }
-  const abs = toForwardSlashes(isAbsolute(target) ? target : resolve(target));
   return {
-    hookPrefix: `node "${abs}"`,
+    hookPrefix: `node ${BUNDLE_COPY}`,
     mcpCommand: "node",
-    mcpArgs: [abs, "mcp"],
+    mcpArgs: [BUNDLE_COPY, "mcp"],
   };
+}
+
+/** True when `a` and `b` resolve to the same real file. False on any error. */
+function sameRealFile(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Source mode is trusted only when this very process runs from the workspace's
+ * built CLI, so a poisoned repo cannot ship its own `packages/cli/dist/haint.js`
+ * and have the guard wired to it. The built MCP entry must also exist.
+ */
+function isRunningFromSourceCli(workspaceRoot: string, bundlePath: string | undefined): boolean {
+  if (!bundlePath) {
+    return false;
+  }
+  return (
+    existsSync(join(workspaceRoot, SOURCE_MCP)) &&
+    sameRealFile(resolve(bundlePath), join(workspaceRoot, SOURCE_CLI))
+  );
+}
+
+function isLink(p: string): boolean {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuse to copy through a symlink or junction: `.haint`, `.haint/bin` and the
+ * target must not be links, and `.haint` must resolve inside the workspace.
+ */
+function assertSafeCopyTarget(workspaceRoot: string, target: string): void {
+  const haint = join(workspaceRoot, ".haint");
+  for (const p of [haint, join(haint, "bin"), target]) {
+    if (isLink(p)) {
+      throw new Error(`"${p}" is a symlink or junction; refusing to copy through it`);
+    }
+  }
+  if (existsSync(haint)) {
+    const rel = relative(realpathSync(workspaceRoot), realpathSync(haint));
+    if (rel.startsWith("..") || rel.split(sep).includes("..") || resolve(rel) === rel) {
+      throw new Error(`"${haint}" resolves outside the workspace; refusing to copy`);
+    }
+  }
 }
 
 /**

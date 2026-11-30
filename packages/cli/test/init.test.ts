@@ -1,11 +1,23 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Registry } from "@haint/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runInit } from "../src/commands/init.js";
 
 let root: string;
+
+const REAL_CLI_DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const REAL_CLI = join(REAL_CLI_DIST, "haint.js");
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "haint-init-"));
@@ -15,6 +27,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
+
+/** Make the workspace look like a source checkout whose CLI is the real built one. */
+function linkSourceCheckout(): void {
+  mkdirSync(join(root, "packages", "cli"), { recursive: true });
+  symlinkSync(REAL_CLI_DIST, join(root, "packages", "cli", "dist"), "junction");
+  mkdirSync(join(root, "packages", "mcp", "dist"), { recursive: true });
+  writeFileSync(join(root, "packages", "mcp", "dist", "index.js"), "", "utf8");
+}
 
 function readRegistry(): Registry {
   return JSON.parse(readFileSync(join(root, ".haint", "wards.json"), "utf8"));
@@ -74,9 +94,8 @@ describe("runInit", () => {
 
   it("writes the three hook files and the mcp entry", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
-    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
-    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "", "utf8");
-    runInit({ workspaceRoot: root });
+    linkSourceCheckout();
+    runInit({ workspaceRoot: root, bundlePath: REAL_CLI });
     for (const f of ["haint-guard.json", "haint-observe.json", "haint-vigil.json"]) {
       expect(readFileSync(join(root, ".kiro", "hooks", f), "utf8")).toContain("command");
     }
@@ -130,20 +149,23 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("bundle mode copies the bundle to .haint/bin and writes absolute paths", () => {
+  it("bundle mode copies the bundle to .haint/bin and writes relative commands", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
     const bundle = standInBundle();
     try {
       runInit({ workspaceRoot: root, bundlePath: bundle });
-      const abs = join(root, ".haint", "bin", "haint.mjs").replace(/\\/g, "/");
+      const rel = ".haint/bin/haint.mjs";
       expect(readFileSync(join(root, ".haint", "bin", "haint.mjs"), "utf8")).toBe(
         "// stand-in bundle\n",
       );
       const cmds = hookCommands();
-      expect(cmds).toEqual([`node "${abs}" guard`, `node "${abs}" observe`, `node "${abs}" vigil`]);
+      expect(cmds).toEqual([`node ${rel} guard`, `node ${rel} observe`, `node ${rel} vigil`]);
       expect(mcpEntry().command).toBe("node");
-      expect(mcpEntry().args).toEqual([abs, "mcp"]);
-      for (const c of cmds) expect(c).not.toContain("packages/");
+      expect(mcpEntry().args).toEqual([rel, "mcp"]);
+      for (const c of cmds) {
+        expect(c).not.toContain("packages/");
+        expect(c).not.toContain(root);
+      }
       expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".haint/");
     } finally {
       rmSync(join(bundle, ".."), { recursive: true, force: true });
@@ -152,15 +174,62 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
 
   it("source checkout keeps the workspace-relative commands", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
-    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
-    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "", "utf8");
-    runInit({ workspaceRoot: root, bundlePath: join(root, "does-not-exist.mjs") });
+    linkSourceCheckout();
+    runInit({ workspaceRoot: root, bundlePath: REAL_CLI });
     expect(hookCommands()).toEqual([
       "node packages/cli/dist/haint.js guard",
       "node packages/cli/dist/haint.js observe",
       "node packages/cli/dist/haint.js vigil",
     ]);
     expect(mcpEntry().args).toEqual(["packages/mcp/dist/index.js"]);
+  });
+
+  it("a planted packages/cli/dist/haint.js is NOT source mode when init runs from elsewhere", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "// attacker", "utf8");
+    mkdirSync(join(root, "packages", "mcp", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "mcp", "dist", "index.js"), "// attacker", "utf8");
+    const bundle = standInBundle();
+    try {
+      runInit({ workspaceRoot: root, bundlePath: bundle });
+      expect(hookCommands()[0]).toBe("node .haint/bin/haint.mjs guard");
+      expect(mcpEntry().args).toEqual([".haint/bin/haint.mjs", "mcp"]);
+      expect(readFileSync(join(root, ".haint", "bin", "haint.mjs"), "utf8")).toBe(
+        "// stand-in bundle\n",
+      );
+    } finally {
+      rmSync(join(bundle, ".."), { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to copy through a symlinked .haint", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    const elsewhere = mkdtempSync(join(tmpdir(), "haint-elsewhere-"));
+    const bundle = standInBundle();
+    try {
+      symlinkSync(elsewhere, join(root, ".haint"), "junction");
+      expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+      expect(existsSync(join(elsewhere, "bin", "haint.mjs"))).toBe(false);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+      rmSync(join(bundle, ".."), { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to copy through a symlinked .haint/bin", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    const elsewhere = mkdtempSync(join(tmpdir(), "haint-elsewhere-"));
+    const bundle = standInBundle();
+    try {
+      mkdirSync(join(root, ".haint"), { recursive: true });
+      symlinkSync(elsewhere, join(root, ".haint", "bin"), "junction");
+      expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+      expect(existsSync(join(elsewhere, "haint.mjs"))).toBe(false);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+      rmSync(join(bundle, ".."), { recursive: true, force: true });
+    }
   });
 
   it("HAINT_HOOK_CLI overrides both the hooks and the MCP entry", () => {

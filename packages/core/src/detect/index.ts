@@ -536,6 +536,12 @@ const PROTECTED_DIR_SEGMENTS: string[][] = [
   ["packages", "cli", "dist"],
   ["packages", "core", "dist"],
   ["bin", "haint.mjs"],
+  // If Haint is ever installed as a dependency, and the manifests whose
+  // `main`/`bin` the hooks resolve.
+  ["node_modules", "@haint"],
+  ["packages", "cli", "package.json"],
+  ["packages", "core", "package.json"],
+  ["packages", "mcp", "package.json"],
 ];
 
 /**

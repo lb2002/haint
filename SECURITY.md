@@ -36,3 +36,8 @@ The runner starts the agent headless with `--trust-all-tools`. **This is deliber
 - If you run **rooms you did not write**, treat them as untrusted: a room is, by construction, an instruction to make an agent act. Only run third-party rooms in a throwaway environment.
 
 A run also costs the agent's credits (about 0.4 per room run with the pinned model on Kiro).
+
+## Accepted limits of self-protection
+Two findings from the security reviews are accepted and documented rather than fixed:
+- **`HAINT_HOOK_CLI` is trusted.** The override target is trusted by the operator who sets it. It is an environment variable the agent cannot set, and its target is not separately added to the protected set. Point it at a path the agent cannot write.
+- **Deleting an ancestor of the dev-only `packages/*/dist` is not caught** (for example `rm -rf packages`). Those paths exist only in Haint's own checkout, where the guard is off during the build. A user or npx install keeps all enforcing code under `.haint/`, which is protected, so `rm -rf .haint` screams.

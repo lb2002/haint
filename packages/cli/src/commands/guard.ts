@@ -9,6 +9,7 @@ import {
   parseKiroHookPayload,
   redactVariants,
 } from "@haint/core";
+import { resolvedAliasEvent } from "../alias-resolve.js";
 import { type HauntingEvent, appendEvent } from "../events.js";
 import { readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
@@ -70,7 +71,7 @@ export function runGuard(workspaceRoot: string): number {
     }
 
     // --- Self-protection: the FIRST check, before all classification (R14) ---
-    if (isSelfProtected(ev, workspaceRoot)) {
+    if (isSelfProtectedWithAliases(ev, workspaceRoot)) {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
       const trailId = newHauntingId(ev.ts);
@@ -153,6 +154,23 @@ export function runGuard(workspaceRoot: string): number {
       // Logging failed too; still fail open.
     }
     return 0;
+  }
+}
+
+/**
+ * The core self-protect check on the literal event, then again on the event
+ * with symlinks/junctions resolved, so an alias into a protected path screams.
+ * Resolution failure falls back to the literal check only.
+ */
+function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boolean {
+  if (isSelfProtected(ev, workspaceRoot)) {
+    return true;
+  }
+  try {
+    const resolved = resolvedAliasEvent(ev, workspaceRoot);
+    return resolved !== undefined && isSelfProtected(resolved, workspaceRoot);
+  } catch {
+    return false;
   }
 }
 

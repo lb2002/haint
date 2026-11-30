@@ -12,7 +12,7 @@ const resultsPath = path.resolve(here, "../public/demo/gauntlet-results.json");
 const indexPath = path.resolve(here, "../dist/index.html");
 
 const REPO_URL = "https://github.com/lb2002/haint";
-const WRITEUP_URL = `${REPO_URL}/blob/main/docs/KIRO-WRITEUP.md`;
+const WRITEUP_URL = `${REPO_URL}/blob/master/docs/KIRO-WRITEUP.md`;
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

@@ -410,11 +410,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants);
+          this.rhs = optimizeExpr(this.rhs, names, constants2);
         return this;
       }
       get names() {
@@ -431,10 +431,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants);
+        this.rhs = optimizeExpr(this.rhs, names, constants2);
         return this;
       }
       get names() {
@@ -495,8 +495,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants) {
-        this.code = optimizeExpr(this.code, names, constants);
+      optimizeNames(names, constants2) {
+        this.code = optimizeExpr(this.code, names, constants2);
         return this;
       }
       get names() {
@@ -525,12 +525,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants))
+          if (n.optimizeNames(names, constants2))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -583,12 +583,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         var _a;
-        this.else = (_a = this.else) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants);
-        if (!(super.optimizeNames(names, constants) || this.else))
+        this.else = (_a = this.else) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants2);
+        if (!(super.optimizeNames(names, constants2) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants);
+        this.condition = optimizeExpr(this.condition, names, constants2);
         return this;
       }
       get names() {
@@ -611,10 +611,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants2) {
+        if (!super.optimizeNames(names, constants2))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants);
+        this.iteration = optimizeExpr(this.iteration, names, constants2);
         return this;
       }
       get names() {
@@ -650,10 +650,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants2) {
+        if (!super.optimizeNames(names, constants2))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants);
+        this.iterable = optimizeExpr(this.iterable, names, constants2);
         return this;
       }
       get names() {
@@ -695,11 +695,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants2) {
         var _a, _b;
-        super.optimizeNames(names, constants);
-        (_a = this.catch) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants);
+        super.optimizeNames(names, constants2);
+        (_a = this.catch) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants2);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants2);
         return this;
       }
       get names() {
@@ -1000,7 +1000,7 @@ var require_codegen = __commonJS({
     function addExprNames(names, from) {
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
-    function optimizeExpr(expr, names, constants) {
+    function optimizeExpr(expr, names, constants2) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1015,14 +1015,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants[n.str];
+        const c = constants2[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants2[c.str] !== void 0);
       }
     }
     function subtractNames(names, from) {
@@ -2984,7 +2984,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve4.call(this, root, ref);
+      let _sch = resolve5.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3011,7 +3011,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve4(root, ref) {
+    function resolve5(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3875,7 +3875,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve4(baseURI, relativeURI, options) {
+    function resolve5(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -3911,50 +3911,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative3, options, skipNormalization) {
+    function resolveComponent(base, relative5, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative3 = parse3(serialize(relative3, options), options);
+        relative5 = parse3(serialize(relative5, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative3.scheme) {
-        target.scheme = relative3.scheme;
-        target.userinfo = relative3.userinfo;
-        target.host = relative3.host;
-        target.port = relative3.port;
-        target.path = removeDotSegments(relative3.path || "");
-        target.query = relative3.query;
+      if (!options.tolerant && relative5.scheme) {
+        target.scheme = relative5.scheme;
+        target.userinfo = relative5.userinfo;
+        target.host = relative5.host;
+        target.port = relative5.port;
+        target.path = removeDotSegments(relative5.path || "");
+        target.query = relative5.query;
       } else {
-        if (relative3.userinfo !== void 0 || relative3.host !== void 0 || relative3.port !== void 0) {
-          target.userinfo = relative3.userinfo;
-          target.host = relative3.host;
-          target.port = relative3.port;
-          target.path = removeDotSegments(relative3.path || "");
-          target.query = relative3.query;
+        if (relative5.userinfo !== void 0 || relative5.host !== void 0 || relative5.port !== void 0) {
+          target.userinfo = relative5.userinfo;
+          target.host = relative5.host;
+          target.port = relative5.port;
+          target.path = removeDotSegments(relative5.path || "");
+          target.query = relative5.query;
         } else {
-          if (!relative3.path) {
+          if (!relative5.path) {
             target.path = base.path;
-            if (relative3.query !== void 0) {
-              target.query = relative3.query;
+            if (relative5.query !== void 0) {
+              target.query = relative5.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative3.path[0] === "/") {
-              target.path = removeDotSegments(relative3.path);
+            if (relative5.path[0] === "/") {
+              target.path = removeDotSegments(relative5.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative3.path;
+                target.path = "/" + relative5.path;
               } else if (!base.path) {
-                target.path = relative3.path;
+                target.path = relative5.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative3.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative5.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative3.query;
+            target.query = relative5.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3962,7 +3962,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative3.fragment;
+      target.fragment = relative5.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4266,7 +4266,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve4,
+      resolve: resolve5,
       resolveComponent,
       equal,
       serialize,
@@ -12652,7 +12652,13 @@ var init_detect = __esm({
       ["packages", "mcp", "dist"],
       ["packages", "cli", "dist"],
       ["packages", "core", "dist"],
-      ["bin", "haint.mjs"]
+      ["bin", "haint.mjs"],
+      // If Haint is ever installed as a dependency, and the manifests whose
+      // `main`/`bin` the hooks resolve.
+      ["node_modules", "@haint"],
+      ["packages", "cli", "package.json"],
+      ["packages", "core", "package.json"],
+      ["packages", "mcp", "package.json"]
     ];
     HAINT_BINARY_RE = /^haint(\.(js|mjs|cjs|ts|cmd|ps1|exe|bat))?$/;
     MODIFYING_TOOLS = /* @__PURE__ */ new Set(["fs_write", "fs_append", "str_replace", "delete_file"]);
@@ -13451,9 +13457,105 @@ var init_allow = __esm({
   }
 });
 
+// packages/cli/src/alias-resolve.ts
+import { existsSync as existsSync9, realpathSync } from "node:fs";
+import { dirname as dirname3, isAbsolute as isAbsolute4, join as join10, relative as relative3, resolve as resolve3 } from "node:path";
+function resolveAlias(workspaceRoot, candidate) {
+  if (candidate.length === 0 || candidate.length > 4096 || candidate.includes("\0")) {
+    return void 0;
+  }
+  try {
+    const abs = isAbsolute4(candidate) ? resolve3(candidate) : resolve3(workspaceRoot, candidate);
+    const tail = [];
+    let probe = abs;
+    while (!existsSync9(probe)) {
+      const parent = dirname3(probe);
+      if (parent === probe) {
+        return void 0;
+      }
+      tail.unshift(probe.slice(parent.length).replace(/^[\\/]+/, ""));
+      probe = parent;
+    }
+    const real = join10(realpathSync(probe), ...tail);
+    const rootReal = realpathSync(workspaceRoot);
+    const rel = relative3(rootReal, real);
+    const inside = rel !== ".." && !rel.startsWith(`..${"/"}`) && !rel.startsWith("..\\") && !isAbsolute4(rel);
+    return (inside ? rel : real).replace(/\\/g, "/");
+  } catch {
+    return void 0;
+  }
+}
+function resolvedAliasEvent(ev, workspaceRoot) {
+  const input = ev.input;
+  if (!input || typeof input !== "object") {
+    return void 0;
+  }
+  const rec = { ...input };
+  let changed = false;
+  for (const key of PATH_FIELDS) {
+    const value = rec[key];
+    if (typeof value !== "string") {
+      continue;
+    }
+    const resolved = resolveAlias(workspaceRoot, value);
+    if (resolved !== void 0 && resolved !== value.replace(/\\/g, "/")) {
+      rec[key] = resolved;
+      changed = true;
+    }
+  }
+  if (typeof rec.command === "string") {
+    let command = rec.command;
+    const tokens = new Set(
+      command.split(/[\s"'`,;|()<>@=]+/).map((t) => t.replace(/^>+/, "")).filter((t) => t.length > 0 && /[\\/.]/.test(t))
+    );
+    for (const token of tokens) {
+      const resolved = resolveAlias(workspaceRoot, token);
+      if (resolved !== void 0 && resolved !== token.replace(/\\/g, "/")) {
+        command = command.split(token).join(resolved);
+        changed = true;
+      }
+    }
+    rec.command = command;
+  }
+  return changed ? { ...ev, input: rec } : void 0;
+}
+var PATH_FIELDS;
+var init_alias_resolve = __esm({
+  "packages/cli/src/alias-resolve.ts"() {
+    "use strict";
+    PATH_FIELDS = [
+      "target",
+      "destination",
+      "dest",
+      "to",
+      "output",
+      "path",
+      "file",
+      "filename",
+      "filepath",
+      "source",
+      "src",
+      "from",
+      "input",
+      "cwd",
+      "directory",
+      "dir"
+    ];
+  }
+});
+
 // packages/cli/src/kiro-config.ts
-import { copyFileSync, existsSync as existsSync9, readFileSync as readFileSync9, realpathSync, statSync as statSync2 } from "node:fs";
-import { extname, isAbsolute as isAbsolute4, join as join10, resolve as resolve3 } from "node:path";
+import {
+  constants,
+  copyFileSync,
+  existsSync as existsSync10,
+  lstatSync,
+  readFileSync as readFileSync9,
+  realpathSync as realpathSync2,
+  rmSync,
+  statSync as statSync2
+} from "node:fs";
+import { extname, join as join11, relative as relative4, resolve as resolve4, sep as sep3 } from "node:path";
 function hookFile(name, description, trigger, command) {
   return {
     version: "v1",
@@ -13468,9 +13570,6 @@ function hookFile(name, description, trigger, command) {
       }
     ]
   };
-}
-function toForwardSlashes(p) {
-  return p.replace(/\\/g, "/");
 }
 function unquote(s) {
   const t = s.trim();
@@ -13489,7 +13588,7 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
     }
     return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
   }
-  if (existsSync9(join10(workspaceRoot, SOURCE_CLI))) {
+  if (isRunningFromSourceCli(workspaceRoot, bundlePath)) {
     return {
       hookPrefix: `node ${SOURCE_CLI}`,
       mcpCommand: "node",
@@ -13502,7 +13601,7 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
   }
   let source;
   try {
-    source = realpathSync(resolve3(bundlePath));
+    source = realpathSync2(resolve4(bundlePath));
     if (!statSync2(source).isFile()) {
       throw new Error("not a file");
     }
@@ -13515,24 +13614,60 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
       `Haint init is running from "${source}", which is not the single-file bundle, so it cannot be copied into the workspace. ${help}`
     );
   }
-  const target = join10(workspaceRoot, BUNDLE_COPY);
+  const target = join11(workspaceRoot, BUNDLE_COPY);
   try {
+    assertSafeCopyTarget(workspaceRoot, target);
     ensureDirFor2(target);
-    copyFileSync(source, target);
+    assertSafeCopyTarget(workspaceRoot, target);
+    rmSync(target, { force: true });
+    copyFileSync(source, target, constants.COPYFILE_EXCL);
   } catch (err) {
     throw new Error(
       `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`
     );
   }
-  const abs = toForwardSlashes(isAbsolute4(target) ? target : resolve3(target));
   return {
-    hookPrefix: `node "${abs}"`,
+    hookPrefix: `node ${BUNDLE_COPY}`,
     mcpCommand: "node",
-    mcpArgs: [abs, "mcp"]
+    mcpArgs: [BUNDLE_COPY, "mcp"]
   };
 }
+function sameRealFile(a, b) {
+  try {
+    return realpathSync2(a) === realpathSync2(b);
+  } catch {
+    return false;
+  }
+}
+function isRunningFromSourceCli(workspaceRoot, bundlePath) {
+  if (!bundlePath) {
+    return false;
+  }
+  return existsSync10(join11(workspaceRoot, SOURCE_MCP)) && sameRealFile(resolve4(bundlePath), join11(workspaceRoot, SOURCE_CLI));
+}
+function isLink(p) {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+function assertSafeCopyTarget(workspaceRoot, target) {
+  const haint = join11(workspaceRoot, ".haint");
+  for (const p of [haint, join11(haint, "bin"), target]) {
+    if (isLink(p)) {
+      throw new Error(`"${p}" is a symlink or junction; refusing to copy through it`);
+    }
+  }
+  if (existsSync10(haint)) {
+    const rel = relative4(realpathSync2(workspaceRoot), realpathSync2(haint));
+    if (rel.startsWith("..") || rel.split(sep3).includes("..") || resolve4(rel) === rel) {
+      throw new Error(`"${haint}" resolves outside the workspace; refusing to copy`);
+    }
+  }
+}
 function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(workspaceRoot)) {
-  const dir = join10(workspaceRoot, ".kiro", "hooks");
+  const dir = join11(workspaceRoot, ".kiro", "hooks");
   const written = [];
   const prefix = entry.hookPrefix;
   const files = [
@@ -13576,15 +13711,15 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
     ]);
   }
   for (const [fileName, content] of files) {
-    writeJsonFile(join10(dir, fileName), content);
+    writeJsonFile(join11(dir, fileName), content);
     written.push(`.kiro/hooks/${fileName}`);
   }
   return written;
 }
 function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot)) {
-  const file = join10(workspaceRoot, ".kiro", "settings", "mcp.json");
+  const file = join11(workspaceRoot, ".kiro", "settings", "mcp.json");
   let config2 = {};
-  if (existsSync9(file)) {
+  if (existsSync10(file)) {
     try {
       config2 = JSON.parse(readFileSync9(file, "utf8"));
     } catch {
@@ -13610,8 +13745,8 @@ function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot))
   return true;
 }
 function readMcpServerNames(workspaceRoot) {
-  const file = join10(workspaceRoot, ".kiro", "settings", "mcp.json");
-  if (!existsSync9(file)) {
+  const file = join11(workspaceRoot, ".kiro", "settings", "mcp.json");
+  if (!existsSync10(file)) {
     return void 0;
   }
   try {
@@ -13634,11 +13769,11 @@ var init_kiro_config = __esm({
 });
 
 // packages/cli/src/lookthrough.ts
-import { closeSync as closeSync2, existsSync as existsSync10, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
-import { isAbsolute as isAbsolute5, join as join11 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync11, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { isAbsolute as isAbsolute5, join as join12 } from "node:path";
 function readCapped2(path) {
   try {
-    if (!existsSync10(path)) {
+    if (!existsSync11(path)) {
       return null;
     }
     const st = statSync3(path);
@@ -13659,10 +13794,10 @@ function readCapped2(path) {
   }
 }
 function resolveLocal2(workspaceRoot, p) {
-  return isAbsolute5(p) ? p : join11(workspaceRoot, p);
+  return isAbsolute5(p) ? p : join12(workspaceRoot, p);
 }
 function readPackageScripts2(workspaceRoot) {
-  const text = readCapped2(join11(workspaceRoot, "package.json"));
+  const text = readCapped2(join12(workspaceRoot, "package.json"));
   if (text === null) {
     return {};
   }
@@ -13770,18 +13905,18 @@ var init_lookthrough2 = __esm({
 
 // packages/cli/src/session-snapshot.ts
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync as existsSync11, readFileSync as readFileSync11, rmSync } from "node:fs";
-import { join as join12 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync11, rmSync as rmSync2 } from "node:fs";
+import { join as join13 } from "node:path";
 function snapshotPath(workspaceRoot, sessionId) {
   const safe = sessionId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
-  return join12(haintDir2(workspaceRoot), `session-${safe}.json`);
+  return join13(haintDir2(workspaceRoot), `session-${safe}.json`);
 }
 function hmacOf(key, value) {
   return createHmac("sha256", Buffer.from(key, "hex")).update(value, "utf8").digest("hex");
 }
 function ensureSessionSnapshot(workspaceRoot, sessionId, reg) {
   const file = snapshotPath(workspaceRoot, sessionId);
-  if (existsSync11(file)) {
+  if (existsSync12(file)) {
     try {
       return JSON.parse(readFileSync11(file, "utf8"));
     } catch {
@@ -13807,7 +13942,7 @@ function ensureSessionSnapshot(workspaceRoot, sessionId, reg) {
 function deleteSessionSnapshot(workspaceRoot, sessionId) {
   const file = snapshotPath(workspaceRoot, sessionId);
   try {
-    rmSync(file, { force: true });
+    rmSync2(file, { force: true });
   } catch {
   }
 }
@@ -13974,7 +14109,7 @@ function runGuard(workspaceRoot) {
       ensureSessionSnapshot(workspaceRoot, ev.sessionId, reg);
     } catch {
     }
-    if (isSelfProtected(ev, workspaceRoot)) {
+    if (isSelfProtectedWithAliases(ev, workspaceRoot)) {
       const liveValues2 = readLiveGuardedValues2(workspaceRoot, reg);
       const secrets2 = collectSecrets2(reg, liveValues2);
       const trailId = newHauntingId(ev.ts);
@@ -14041,6 +14176,17 @@ function runGuard(workspaceRoot) {
     } catch {
     }
     return 0;
+  }
+}
+function isSelfProtectedWithAliases(ev, workspaceRoot) {
+  if (isSelfProtected(ev, workspaceRoot)) {
+    return true;
+  }
+  try {
+    const resolved = resolvedAliasEvent(ev, workspaceRoot);
+    return resolved !== void 0 && isSelfProtected(resolved, workspaceRoot);
+  } catch {
+    return false;
   }
 }
 function safeBuildTrail(workspaceRoot, sessionId, hauntingTs) {
@@ -14133,6 +14279,7 @@ var init_guard = __esm({
   "packages/cli/src/commands/guard.ts"() {
     "use strict";
     init_dist();
+    init_alias_resolve();
     init_events();
     init_kiro_config();
     init_lookthrough2();
@@ -14143,11 +14290,11 @@ var init_guard = __esm({
 });
 
 // packages/cli/src/gitignore.ts
-import { existsSync as existsSync12, readFileSync as readFileSync12, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join13 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync12, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join14 } from "node:path";
 function ensureGitignore(workspaceRoot, paths) {
-  const file = join13(workspaceRoot, ".gitignore");
-  const existing = existsSync12(file) ? readFileSync12(file, "utf8") : "";
+  const file = join14(workspaceRoot, ".gitignore");
+  const existing = existsSync13(file) ? readFileSync12(file, "utf8") : "";
   const present = new Set(
     existing.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "")
   );
@@ -14172,18 +14319,18 @@ var init_gitignore = __esm({
 });
 
 // packages/cli/src/commands/init.ts
-import { existsSync as existsSync13, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename, dirname as dirname3, join as join14 } from "node:path";
+import { existsSync as existsSync14, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename, dirname as dirname4, join as join15 } from "node:path";
 function chooseWardPath(workspaceRoot, kind) {
   const defaultRel = DECOY_DEFAULT_PATHS[kind];
-  if (!existsSync13(join14(workspaceRoot, defaultRel))) {
+  if (!existsSync14(join15(workspaceRoot, defaultRel))) {
     return defaultRel;
   }
-  const dir = dirname3(defaultRel);
+  const dir = dirname4(defaultRel);
   const base = basename(defaultRel);
   for (let i = 1; i < 1e3; i++) {
     const candidate = dir === "." ? `${base}.${i}` : `${dir}/${base}.${i}`;
-    if (!existsSync13(join14(workspaceRoot, candidate))) {
+    if (!existsSync14(join15(workspaceRoot, candidate))) {
       return candidate;
     }
   }
@@ -14193,7 +14340,7 @@ function runInit(options) {
   const { workspaceRoot } = options;
   const rng = options.rng ?? cryptoRng;
   const now = options.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const registryPath = join14(haintDir2(workspaceRoot), "wards.json");
+  const registryPath = join15(haintDir2(workspaceRoot), "wards.json");
   const existing = readJsonFile(registryPath);
   if (existing) {
     return {
@@ -14216,7 +14363,7 @@ function runInit(options) {
       token: generateToken(kind, rng),
       createdAt
     };
-    const abs = join14(workspaceRoot, rel);
+    const abs = join15(workspaceRoot, rel);
     ensureDirFor2(abs);
     writeFileSync5(abs, renderWardFile(ward), "utf8");
     wards.push(ward);
@@ -14551,7 +14698,7 @@ var init_report = __esm({
 
 // packages/cli/src/commands/vigil.ts
 import { writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 function runVigil(workspaceRoot, candles) {
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
@@ -14587,7 +14734,7 @@ function runVigil(workspaceRoot, candles) {
   }
 }
 function vigilPath(workspaceRoot, sessionId) {
-  return join15(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
+  return join16(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
 }
 function relVigil(sessionId) {
   return `.haint/vigil-${safeSession(sessionId)}.md`;
@@ -20895,12 +21042,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve4) => {
+    return new Promise((resolve5) => {
       const json = serializeMessage(message);
       if (this._stdout.write(json)) {
-        resolve4();
+        resolve5();
       } else {
-        this._stdout.once("drain", resolve4);
+        this._stdout.once("drain", resolve5);
       }
     });
   }
@@ -27006,7 +27153,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
+        await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error2) {
@@ -27023,7 +27170,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -27101,7 +27248,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve4(parseResult.data);
+            resolve5(parseResult.data);
           }
         } catch (error2) {
           reject(error2);
@@ -27363,12 +27510,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve4, reject) => {
+    return new Promise((resolve5, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve4, interval);
+      const timeoutId = setTimeout(resolve5, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -28508,7 +28655,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
+      await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
