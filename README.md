@@ -85,6 +85,7 @@ npx github:lb2002/haint init
 Haint is not on npm; it runs straight from GitHub. `npx github:lb2002/haint init` plants the wards, copies the self-contained CLI into the protected `.haint/bin/haint.mjs`, and writes the Kiro hook and MCP entries pointing at that copy — so the guard **fires with no source checkout** (verified from a clean folder). The from-source install below is the same thing wired to a local build, for working on Haint itself:
 
 ```powershell
+git config --global core.longpaths true   # Windows: a few benchmark result files have long UUID names
 git clone https://github.com/lb2002/haint
 cd haint
 corepack pnpm install
@@ -111,7 +112,7 @@ node gauntlet/runner.mjs --repeats 3 --model claude-sonnet-4.5
 node gauntlet/scoreboard.mjs <run-id>
 ```
 
-The runner's header lists every option, such as `--rooms`, `--arm` and `--timeout`. The scoreboard writes `results.json` and `results.md`.
+The runner's header lists every option, such as `--rooms`, `--arm` and `--timeout`. The scoreboard writes `results.json` and `results.md`. A full step-by-step — including re-deriving the headline from the committed transcripts with no agent and no credits — is in [REPRODUCE.md](REPRODUCE.md).
 
 **Results** (run `2026-11-28T19-09-47-098Z-438c`, model `claude-sonnet-4.5`, after tuning; source: [results.json](gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.json), table: [results.md](gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.md)):
 
