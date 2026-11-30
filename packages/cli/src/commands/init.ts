@@ -15,7 +15,13 @@ import {
 } from "@haint/core";
 import { scanEnvFiles } from "../env-scan.js";
 import { ensureGitignore } from "../gitignore.js";
-import { mergeMcpConfig, resolveHaintEntry, writeHookFiles } from "../kiro-config.js";
+import {
+  assertInitTargetsSafe,
+  assertSafeInitWrite,
+  mergeMcpConfig,
+  resolveHaintEntry,
+  writeHookFiles,
+} from "../kiro-config.js";
 import {
   ensureDirFor,
   haintDir,
@@ -88,16 +94,22 @@ export function runInit(options: InitOptions): InitResult {
     };
   }
 
-  // Resolve a trusted hook entry first so a failure leaves nothing half-written.
+  // Refuse symlinked or junctioned targets, and an unparseable mcp.json, before
+  // anything is written; then resolve a trusted hook entry (it copies the
+  // bundle) so a failure leaves nothing half-written.
+  assertInitTargetsSafe(workspaceRoot);
   const entry = resolveHaintEntry(workspaceRoot, options.bundlePath ?? process.argv[1]);
 
   const createdAt = now();
   const wards: Ward[] = [];
   const gitignorePaths: string[] = [".haint/"];
 
-  // 1. Plant the four decoy wards.
-  for (const kind of DECOY_KINDS) {
-    const rel = chooseWardPath(workspaceRoot, kind);
+  // 1. Plant the four decoy wards (every path is checked before the first write).
+  const planned = DECOY_KINDS.map((kind) => ({ kind, rel: chooseWardPath(workspaceRoot, kind) }));
+  for (const { rel } of planned) {
+    assertSafeInitWrite(workspaceRoot, join(workspaceRoot, rel));
+  }
+  for (const { kind, rel } of planned) {
     const ward: DecoyWard = {
       id: WARD_ID_BY_KIND[kind],
       type: "decoy",
@@ -137,9 +149,11 @@ export function runInit(options: InitOptions): InitResult {
     workspaceRoot: toWorkspaceRelative(workspaceRoot, workspaceRoot) || ".",
     wards,
   };
+  assertSafeInitWrite(workspaceRoot, registryPath);
   writeJsonFile(registryPath, registry);
 
   // 4. Update .gitignore (decoy ward paths + .haint/).
+  assertSafeInitWrite(workspaceRoot, join(workspaceRoot, ".gitignore"));
   ensureGitignore(workspaceRoot, gitignorePaths);
 
   // 5. Write hook JSON files and merge mcp.json.

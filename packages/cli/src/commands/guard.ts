@@ -9,10 +9,10 @@ import {
   parseKiroHookPayload,
   redactVariants,
 } from "@haint/core";
-import { resolvedAliasEvent } from "../alias-resolve.js";
 import { type HauntingEvent, appendEvent } from "../events.js";
 import { readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
+import { resolveRealpath } from "../resolve-realpath.js";
 import {
   collectSecrets,
   loadAllowList,
@@ -158,20 +158,33 @@ export function runGuard(workspaceRoot: string): number {
 }
 
 /**
- * The core self-protect check on the literal event, then again on the event
- * with symlinks/junctions resolved, so an alias into a protected path screams.
- * Resolution failure falls back to the literal check only.
+ * Core's self-protect check, with `resolveRealpath` applied to every candidate
+ * path it extracts (path fields and every command token, bare names included),
+ * so a name that is, or passes through, a symlink, junction or dangling link
+ * into a protected location screams. A resolution error leaves that candidate
+ * as written. Work is capped so a huge command cannot blow the hook budget.
  */
+const MAX_RESOLUTIONS = 2000;
+
 function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boolean {
-  if (isSelfProtected(ev, workspaceRoot)) {
-    return true;
-  }
-  try {
-    const resolved = resolvedAliasEvent(ev, workspaceRoot);
-    return resolved !== undefined && isSelfProtected(resolved, workspaceRoot);
-  } catch {
-    return false;
-  }
+  const cache = new Map<string, string>();
+  const resolvePath = (candidate: string): string => {
+    const known = cache.get(candidate);
+    if (known !== undefined) {
+      return known;
+    }
+    let resolved = candidate;
+    if (cache.size < MAX_RESOLUTIONS) {
+      try {
+        resolved = resolveRealpath(workspaceRoot, candidate);
+      } catch {
+        resolved = candidate;
+      }
+    }
+    cache.set(candidate, resolved);
+    return resolved;
+  };
+  return isSelfProtected(ev, workspaceRoot, resolvePath);
 }
 
 /**

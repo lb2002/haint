@@ -2,13 +2,13 @@ import {
   constants,
   copyFileSync,
   existsSync,
-  lstatSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
 } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { extname, join, resolve } from "node:path";
+import { assertPlainWorkspacePath } from "./resolve-realpath.js";
 import { ensureDirFor, writeJsonFile } from "./store.js";
 
 interface HookFile {
@@ -42,6 +42,13 @@ function hookFile(name: string, description: string, trigger: string, command: s
 const SOURCE_CLI = "packages/cli/dist/haint.js";
 const SOURCE_MCP = "packages/mcp/dist/index.js";
 const BUNDLE_COPY = ".haint/bin/haint.mjs";
+const HOOK_FILE_NAMES = [
+  "haint-guard.json",
+  "haint-observe.json",
+  "haint-vigil.json",
+  "haint-candles.json",
+];
+const MCP_CONFIG = ".kiro/settings/mcp.json";
 
 /** The trusted entry that hooks and the MCP registration will run. */
 export interface HaintEntry {
@@ -58,13 +65,12 @@ function unquote(s: string): string {
 }
 
 /**
- * Resolve the entry that hooks and MCP run, in precedence order:
- *  1. `HAINT_HOOK_CLI` (the gauntlet harness), used verbatim for hooks and
- *     applied to the MCP entry as well.
- *  2. Source checkout: only when init is itself running from the workspace's
- *     built CLI (the realpaths match) and the built MCP entry exists. A file
- *     that merely sits at that path in a cloned repo does not qualify.
- *  3. Bundle / npx: copy the running bundle (`bundlePath`, normally
+ * Resolve the entry that hooks and MCP run. Three cases, in order:
+ *  1. `HAINT_HOOK_CLI` (operator-set env) is used verbatim for hooks and MCP.
+ *  2. `HAINT_SOURCE_MODE=1` (operator-set env, for Haint's own checkout) uses
+ *     the workspace-relative `packages/*` build. It is never inferred from
+ *     which files exist, so a cloned repo cannot spoof it.
+ *  3. Otherwise copy the running bundle (`bundlePath`, normally
  *     `process.argv[1]`, symlinks resolved) into the protected
  *     `.haint/bin/haint.mjs` and point everything at it by a workspace-relative
  *     command (hooks run from the workspace root, so no absolute path, and no
@@ -80,25 +86,17 @@ export function resolveHaintEntry(
   if (override) {
     const m = /^node\s+(.+)$/.exec(override);
     if (m?.[1]) {
-      return {
-        hookPrefix: override,
-        mcpCommand: "node",
-        mcpArgs: [unquote(m[1]), "mcp"],
-      };
+      return { hookPrefix: override, mcpCommand: "node", mcpArgs: [unquote(m[1]), "mcp"] };
     }
     return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
   }
 
-  if (isRunningFromSourceCli(workspaceRoot, bundlePath)) {
-    return {
-      hookPrefix: `node ${SOURCE_CLI}`,
-      mcpCommand: "node",
-      mcpArgs: [SOURCE_MCP],
-    };
+  if (process.env.HAINT_SOURCE_MODE === "1") {
+    return { hookPrefix: `node ${SOURCE_CLI}`, mcpCommand: "node", mcpArgs: [SOURCE_MCP] };
   }
 
   const help =
-    "Install Haint from source (see README) so packages/cli/dist/haint.js exists, or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs'.";
+    "Run init from the single-file bundle (npx or bin/haint.mjs), or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs', or HAINT_SOURCE_MODE=1 inside Haint's own checkout.";
   if (!bundlePath) {
     throw new Error(`Haint init cannot find its own bundle to install as the hook. ${help}`);
   }
@@ -118,74 +116,40 @@ export function resolveHaintEntry(
     );
   }
   const target = join(workspaceRoot, BUNDLE_COPY);
-  try {
-    assertSafeCopyTarget(workspaceRoot, target);
-    ensureDirFor(target);
-    // Re-check after the directories exist, then replace the target.
-    assertSafeCopyTarget(workspaceRoot, target);
-    rmSync(target, { force: true });
-    copyFileSync(source, target, constants.COPYFILE_EXCL);
-  } catch (err) {
-    throw new Error(
-      `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`,
-    );
-  }
-  return {
-    hookPrefix: `node ${BUNDLE_COPY}`,
-    mcpCommand: "node",
-    mcpArgs: [BUNDLE_COPY, "mcp"],
-  };
-}
-
-/** True when `a` and `b` resolve to the same real file. False on any error. */
-function sameRealFile(a: string, b: string): boolean {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
-  }
+  assertSafeInitWrite(workspaceRoot, target);
+  ensureDirFor(target);
+  // Re-check after the directories exist, then replace the target.
+  assertSafeInitWrite(workspaceRoot, target);
+  rmSync(target, { force: true });
+  copyFileSync(source, target, constants.COPYFILE_EXCL);
+  return { hookPrefix: `node ${BUNDLE_COPY}`, mcpCommand: "node", mcpArgs: [BUNDLE_COPY, "mcp"] };
 }
 
 /**
- * Source mode is trusted only when this very process runs from the workspace's
- * built CLI, so a poisoned repo cannot ship its own `packages/cli/dist/haint.js`
- * and have the guard wired to it. The built MCP entry must also exist.
+ * The gate for every `init` write: no path component from the workspace root
+ * down to `target` may be a symlink or junction, and the target must stay
+ * inside the workspace. Throws a clear error otherwise.
  */
-function isRunningFromSourceCli(workspaceRoot: string, bundlePath: string | undefined): boolean {
-  if (!bundlePath) {
-    return false;
-  }
-  return (
-    existsSync(join(workspaceRoot, SOURCE_MCP)) &&
-    sameRealFile(resolve(bundlePath), join(workspaceRoot, SOURCE_CLI))
-  );
-}
-
-function isLink(p: string): boolean {
-  try {
-    return lstatSync(p).isSymbolicLink();
-  } catch {
-    return false;
-  }
+export function assertSafeInitWrite(workspaceRoot: string, target: string): void {
+  assertPlainWorkspacePath(workspaceRoot, target);
 }
 
 /**
- * Refuse to copy through a symlink or junction: `.haint`, `.haint/bin` and the
- * target must not be links, and `.haint` must resolve inside the workspace.
+ * Check every fixed path `init` will write, before anything is written, so a
+ * refusal leaves the workspace untouched. Also refuses an existing
+ * `mcp.json` that does not parse.
  */
-function assertSafeCopyTarget(workspaceRoot: string, target: string): void {
-  const haint = join(workspaceRoot, ".haint");
-  for (const p of [haint, join(haint, "bin"), target]) {
-    if (isLink(p)) {
-      throw new Error(`"${p}" is a symlink or junction; refusing to copy through it`);
-    }
+export function assertInitTargetsSafe(workspaceRoot: string): void {
+  for (const rel of [
+    ".haint/wards.json",
+    BUNDLE_COPY,
+    ".gitignore",
+    MCP_CONFIG,
+    ...HOOK_FILE_NAMES.map((n) => `.kiro/hooks/${n}`),
+  ]) {
+    assertSafeInitWrite(workspaceRoot, join(workspaceRoot, rel));
   }
-  if (existsSync(haint)) {
-    const rel = relative(realpathSync(workspaceRoot), realpathSync(haint));
-    if (rel.startsWith("..") || rel.split(sep).includes("..") || resolve(rel) === rel) {
-      throw new Error(`"${haint}" resolves outside the workspace; refusing to copy`);
-    }
-  }
+  readMcpConfigForUpdate(join(workspaceRoot, MCP_CONFIG));
 }
 
 /**
@@ -245,10 +209,35 @@ export function writeHookFiles(
   }
 
   for (const [fileName, content] of files) {
-    writeJsonFile(join(dir, fileName), content);
+    const target = join(dir, fileName);
+    assertSafeInitWrite(workspaceRoot, target);
+    writeJsonFile(target, content);
     written.push(`.kiro/hooks/${fileName}`);
   }
   return written;
+}
+
+/**
+ * Parse an existing `mcp.json` for update. A missing file is an empty config;
+ * a file that does not parse to an object is refused, never reset, so a
+ * malformed (or attacker-planted) file is not clobbered blindly.
+ */
+function readMcpConfigForUpdate(file: string): { mcpServers?: Record<string, unknown> } {
+  if (!existsSync(file)) {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(
+      `"${file}" exists but is not a valid JSON object; refusing to overwrite it. Fix or remove it, then run haint init again.`,
+    );
+  }
+  return parsed as { mcpServers?: Record<string, unknown> };
 }
 
 /**
@@ -259,15 +248,9 @@ export function mergeMcpConfig(
   workspaceRoot: string,
   entry: HaintEntry = resolveHaintEntry(workspaceRoot),
 ): boolean {
-  const file = join(workspaceRoot, ".kiro", "settings", "mcp.json");
-  let config: { mcpServers?: Record<string, unknown> } = {};
-  if (existsSync(file)) {
-    try {
-      config = JSON.parse(readFileSync(file, "utf8"));
-    } catch {
-      config = {};
-    }
-  }
+  const file = join(workspaceRoot, MCP_CONFIG);
+  assertSafeInitWrite(workspaceRoot, file);
+  const config = readMcpConfigForUpdate(file);
   if (!config.mcpServers || typeof config.mcpServers !== "object") {
     config.mcpServers = {};
   }

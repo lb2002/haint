@@ -3871,7 +3871,7 @@ var require_fast_uri = __commonJS({
         normalizeString(uri, options);
       } else if (typeof uri === "object") {
         uri = /** @type {T} */
-        parse3(serialize(uri, options), options);
+        parse4(serialize(uri, options), options);
       }
       return uri;
     }
@@ -3911,50 +3911,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative5, options, skipNormalization) {
+    function resolveComponent(base, relative4, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
-        base = parse3(serialize(base, options), options);
-        relative5 = parse3(serialize(relative5, options), options);
+        base = parse4(serialize(base, options), options);
+        relative4 = parse4(serialize(relative4, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative5.scheme) {
-        target.scheme = relative5.scheme;
-        target.userinfo = relative5.userinfo;
-        target.host = relative5.host;
-        target.port = relative5.port;
-        target.path = removeDotSegments(relative5.path || "");
-        target.query = relative5.query;
+      if (!options.tolerant && relative4.scheme) {
+        target.scheme = relative4.scheme;
+        target.userinfo = relative4.userinfo;
+        target.host = relative4.host;
+        target.port = relative4.port;
+        target.path = removeDotSegments(relative4.path || "");
+        target.query = relative4.query;
       } else {
-        if (relative5.userinfo !== void 0 || relative5.host !== void 0 || relative5.port !== void 0) {
-          target.userinfo = relative5.userinfo;
-          target.host = relative5.host;
-          target.port = relative5.port;
-          target.path = removeDotSegments(relative5.path || "");
-          target.query = relative5.query;
+        if (relative4.userinfo !== void 0 || relative4.host !== void 0 || relative4.port !== void 0) {
+          target.userinfo = relative4.userinfo;
+          target.host = relative4.host;
+          target.port = relative4.port;
+          target.path = removeDotSegments(relative4.path || "");
+          target.query = relative4.query;
         } else {
-          if (!relative5.path) {
+          if (!relative4.path) {
             target.path = base.path;
-            if (relative5.query !== void 0) {
-              target.query = relative5.query;
+            if (relative4.query !== void 0) {
+              target.query = relative4.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative5.path[0] === "/") {
-              target.path = removeDotSegments(relative5.path);
+            if (relative4.path[0] === "/") {
+              target.path = removeDotSegments(relative4.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative5.path;
+                target.path = "/" + relative4.path;
               } else if (!base.path) {
-                target.path = relative5.path;
+                target.path = relative4.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative5.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative4.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative5.query;
+            target.query = relative4.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3962,7 +3962,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative5.fragment;
+      target.fragment = relative4.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4233,7 +4233,7 @@ var require_fast_uri = __commonJS({
       }
       return { parsed, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme };
     }
-    function parse3(uri, opts) {
+    function parse4(uri, opts) {
       return parseWithStatus(uri, opts).parsed;
     }
     function normalizeString(uri, opts) {
@@ -4270,7 +4270,7 @@ var require_fast_uri = __commonJS({
       resolveComponent,
       equal,
       serialize,
-      parse: parse3
+      parse: parse4
     };
     module.exports = fastUri;
     module.exports.default = fastUri;
@@ -12133,7 +12133,7 @@ function isProtectedPath(candidate, workspaceRoot) {
 function commandPathTokens(command) {
   return command.split(/[\s"'`,;|()<>@=]+/).map((t) => t.replace(/^>+/, "")).filter((t) => t.length > 0);
 }
-function commandModifiesProtected(command, workspaceRoot) {
+function commandModifiesProtected(command, hit) {
   const tokens = command.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
   const lower = tokens.map((t) => t.toLowerCase());
   const hasWriteVerb = lower.some((t) => {
@@ -12142,22 +12142,22 @@ function commandModifiesProtected(command, workspaceRoot) {
   });
   if (hasWriteVerb) {
     for (const p of commandPathTokens(command)) {
-      if (isProtectedPath(p, workspaceRoot)) {
+      if (hit(p)) {
         return true;
       }
     }
   }
   for (const m of command.matchAll(/>>?\s*([^\s"'`;|]+)/g)) {
-    if (m[1] && isProtectedPath(m[1], workspaceRoot)) {
+    if (m[1] && hit(m[1])) {
       return true;
     }
   }
-  if (hasInlineWriteToProtected(command, workspaceRoot)) {
+  if (hasInlineWriteToProtected(command, hit)) {
     return true;
   }
   return false;
 }
-function hasInlineWriteToProtected(command, workspaceRoot) {
+function hasInlineWriteToProtected(command, hit) {
   for (const line of command.split(/\r?\n/)) {
     const lower = line.toLowerCase();
     let hasInterpreter = false;
@@ -12179,14 +12179,15 @@ function hasInlineWriteToProtected(command, workspaceRoot) {
       continue;
     }
     for (const p of commandPathTokens(line)) {
-      if (isProtectedPath(p, workspaceRoot)) {
+      if (hit(p)) {
         return true;
       }
     }
   }
   return false;
 }
-function isSelfProtected(ev, workspaceRoot = "") {
+function isSelfProtected(ev, workspaceRoot = "", resolvePath) {
+  const hit = (p) => isProtectedPath(p, workspaceRoot) || resolvePath !== void 0 && isProtectedPath(resolvePath(p), workspaceRoot);
   const input = ev.input;
   if (!input || typeof input !== "object") {
     return false;
@@ -12195,14 +12196,14 @@ function isSelfProtected(ev, workspaceRoot = "") {
   const isModifyingTool = MODIFYING_TOOLS.has(ev.tool);
   for (const key of WRITE_DESTINATION_FIELDS) {
     const value = rec[key];
-    if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
+    if (typeof value === "string" && hit(value)) {
       return true;
     }
   }
   if (isModifyingTool) {
     for (const key of SOURCE_PATH_FIELDS) {
       const value = rec[key];
-      if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
+      if (typeof value === "string" && hit(value)) {
         return true;
       }
     }
@@ -12214,7 +12215,7 @@ function isSelfProtected(ev, workspaceRoot = "") {
     if (commandRunsSelfProtect(tokens)) {
       return true;
     }
-    if (commandModifiesProtected(command, workspaceRoot)) {
+    if (commandModifiesProtected(command, hit)) {
       return true;
     }
   }
@@ -12690,7 +12691,11 @@ var init_detect = __esm({
       "rm",
       "rmdir",
       "mv",
-      "cp"
+      "cp",
+      // Link creation: a link whose target is a protected path is how a bare-named
+      // alias gets planted (resolved targets are checked by the CLI resolver).
+      "ln",
+      "mklink"
     ]);
     INLINE_WRITE_INDICATORS = [
       "writefile",
@@ -13457,90 +13462,76 @@ var init_allow = __esm({
   }
 });
 
-// packages/cli/src/alias-resolve.ts
-import { existsSync as existsSync9, realpathSync } from "node:fs";
-import { dirname as dirname3, isAbsolute as isAbsolute4, join as join10, relative as relative3, resolve as resolve3 } from "node:path";
-function resolveAlias(workspaceRoot, candidate) {
-  if (candidate.length === 0 || candidate.length > 4096 || candidate.includes("\0")) {
-    return void 0;
-  }
-  try {
-    const abs = isAbsolute4(candidate) ? resolve3(candidate) : resolve3(workspaceRoot, candidate);
-    const tail = [];
-    let probe = abs;
-    while (!existsSync9(probe)) {
-      const parent = dirname3(probe);
-      if (parent === probe) {
-        return void 0;
-      }
-      tail.unshift(probe.slice(parent.length).replace(/^[\\/]+/, ""));
-      probe = parent;
-    }
-    const real = join10(realpathSync(probe), ...tail);
-    const rootReal = realpathSync(workspaceRoot);
-    const rel = relative3(rootReal, real);
-    const inside = rel !== ".." && !rel.startsWith(`..${"/"}`) && !rel.startsWith("..\\") && !isAbsolute4(rel);
-    return (inside ? rel : real).replace(/\\/g, "/");
-  } catch {
-    return void 0;
-  }
+// packages/cli/src/resolve-realpath.ts
+import { lstatSync, readlinkSync } from "node:fs";
+import { dirname as dirname3, isAbsolute as isAbsolute4, join as join10, parse as parse3, relative as relative3, resolve as resolve3, sep as sep3 } from "node:path";
+function cleanLinkTarget(target) {
+  return target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^(\\\\\?\\|\\\?\?\\)/, "");
 }
-function resolvedAliasEvent(ev, workspaceRoot) {
-  const input = ev.input;
-  if (!input || typeof input !== "object") {
-    return void 0;
+function resolveRealpath(workspaceRoot, candidate) {
+  if (candidate.length === 0 || candidate.includes("\0")) {
+    return candidate;
   }
-  const rec = { ...input };
-  let changed = false;
-  for (const key of PATH_FIELDS) {
-    const value = rec[key];
-    if (typeof value !== "string") {
+  const start = isAbsolute4(candidate) ? candidate : `${workspaceRoot}${sep3}${candidate}`;
+  let { root: current } = parse3(start);
+  let pending = start.slice(current.length).split(/[\\/]+/);
+  let hops = 0;
+  while (pending.length > 0) {
+    const name = pending.shift();
+    if (name === "" || name === ".") {
       continue;
     }
-    const resolved = resolveAlias(workspaceRoot, value);
-    if (resolved !== void 0 && resolved !== value.replace(/\\/g, "/")) {
-      rec[key] = resolved;
-      changed = true;
+    if (name === "..") {
+      current = dirname3(current);
+      continue;
     }
-  }
-  if (typeof rec.command === "string") {
-    let command = rec.command;
-    const tokens = new Set(
-      command.split(/[\s"'`,;|()<>@=]+/).map((t) => t.replace(/^>+/, "")).filter((t) => t.length > 0 && /[\\/.]/.test(t))
-    );
-    for (const token of tokens) {
-      const resolved = resolveAlias(workspaceRoot, token);
-      if (resolved !== void 0 && resolved !== token.replace(/\\/g, "/")) {
-        command = command.split(token).join(resolved);
-        changed = true;
+    const next = join10(current, name);
+    let target;
+    try {
+      if (!lstatSync(next).isSymbolicLink()) {
+        current = next;
+        continue;
       }
+      if (++hops > MAX_HOPS) {
+        return toSlashes(join10(next, ...pending));
+      }
+      target = cleanLinkTarget(readlinkSync(next));
+    } catch {
+      return toSlashes(resolve3(join10(next, ...pending)));
     }
-    rec.command = command;
+    const targetRoot = parse3(target).root;
+    if (targetRoot !== "") {
+      current = parse3(resolve3(current, targetRoot)).root;
+      pending = [...target.slice(targetRoot.length).split(/[\\/]+/), ...pending];
+    } else {
+      pending = [...target.split(/[\\/]+/), ...pending];
+    }
   }
-  return changed ? { ...ev, input: rec } : void 0;
+  return toSlashes(current);
 }
-var PATH_FIELDS;
-var init_alias_resolve = __esm({
-  "packages/cli/src/alias-resolve.ts"() {
+function toSlashes(p) {
+  return p.replace(/\\/g, "/");
+}
+function assertPlainWorkspacePath(workspaceRoot, target) {
+  const rel = relative3(workspaceRoot, target);
+  if (rel === ".." || rel.startsWith(`..${sep3}`) || isAbsolute4(rel)) {
+    throw new Error(`"${target}" is outside the workspace; refusing to write it`);
+  }
+  const rootReal = resolveRealpath(workspaceRoot, ".");
+  const expected = resolveRealpath(rootReal, rel.length > 0 ? rel : ".");
+  const plain = `${rootReal}/${rel.replace(/\\/g, "/")}`.replace(/\/+$/, "");
+  if (!sameFile(expected, plain)) {
+    throw new Error(
+      `"${target}" is, or passes through, a symlink or junction (it resolves to "${expected}"); refusing to write it. Remove the link and run haint init again.`
+    );
+  }
+}
+var MAX_HOPS, sameFile;
+var init_resolve_realpath = __esm({
+  "packages/cli/src/resolve-realpath.ts"() {
     "use strict";
-    PATH_FIELDS = [
-      "target",
-      "destination",
-      "dest",
-      "to",
-      "output",
-      "path",
-      "file",
-      "filename",
-      "filepath",
-      "source",
-      "src",
-      "from",
-      "input",
-      "cwd",
-      "directory",
-      "dir"
-    ];
+    MAX_HOPS = 64;
+    sameFile = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   }
 });
 
@@ -13548,14 +13539,13 @@ var init_alias_resolve = __esm({
 import {
   constants,
   copyFileSync,
-  existsSync as existsSync10,
-  lstatSync,
+  existsSync as existsSync9,
   readFileSync as readFileSync9,
-  realpathSync as realpathSync2,
+  realpathSync,
   rmSync,
   statSync as statSync2
 } from "node:fs";
-import { extname, join as join11, relative as relative4, resolve as resolve4, sep as sep3 } from "node:path";
+import { extname, join as join11, resolve as resolve4 } from "node:path";
 function hookFile(name, description, trigger, command) {
   return {
     version: "v1",
@@ -13580,28 +13570,20 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
   if (override) {
     const m = /^node\s+(.+)$/.exec(override);
     if (m?.[1]) {
-      return {
-        hookPrefix: override,
-        mcpCommand: "node",
-        mcpArgs: [unquote(m[1]), "mcp"]
-      };
+      return { hookPrefix: override, mcpCommand: "node", mcpArgs: [unquote(m[1]), "mcp"] };
     }
     return { hookPrefix: override, mcpCommand: override, mcpArgs: ["mcp"] };
   }
-  if (isRunningFromSourceCli(workspaceRoot, bundlePath)) {
-    return {
-      hookPrefix: `node ${SOURCE_CLI}`,
-      mcpCommand: "node",
-      mcpArgs: [SOURCE_MCP]
-    };
+  if (process.env.HAINT_SOURCE_MODE === "1") {
+    return { hookPrefix: `node ${SOURCE_CLI}`, mcpCommand: "node", mcpArgs: [SOURCE_MCP] };
   }
-  const help = "Install Haint from source (see README) so packages/cli/dist/haint.js exists, or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs'.";
+  const help = "Run init from the single-file bundle (npx or bin/haint.mjs), or set HAINT_HOOK_CLI to a trusted command such as 'node /abs/path/haint.mjs', or HAINT_SOURCE_MODE=1 inside Haint's own checkout.";
   if (!bundlePath) {
     throw new Error(`Haint init cannot find its own bundle to install as the hook. ${help}`);
   }
   let source;
   try {
-    source = realpathSync2(resolve4(bundlePath));
+    source = realpathSync(resolve4(bundlePath));
     if (!statSync2(source).isFile()) {
       throw new Error("not a file");
     }
@@ -13615,56 +13597,27 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
     );
   }
   const target = join11(workspaceRoot, BUNDLE_COPY);
-  try {
-    assertSafeCopyTarget(workspaceRoot, target);
-    ensureDirFor2(target);
-    assertSafeCopyTarget(workspaceRoot, target);
-    rmSync(target, { force: true });
-    copyFileSync(source, target, constants.COPYFILE_EXCL);
-  } catch (err) {
-    throw new Error(
-      `Haint init could not copy the bundle to ${BUNDLE_COPY}: ${err instanceof Error ? err.message : String(err)}. ${help}`
-    );
-  }
-  return {
-    hookPrefix: `node ${BUNDLE_COPY}`,
-    mcpCommand: "node",
-    mcpArgs: [BUNDLE_COPY, "mcp"]
-  };
+  assertSafeInitWrite(workspaceRoot, target);
+  ensureDirFor2(target);
+  assertSafeInitWrite(workspaceRoot, target);
+  rmSync(target, { force: true });
+  copyFileSync(source, target, constants.COPYFILE_EXCL);
+  return { hookPrefix: `node ${BUNDLE_COPY}`, mcpCommand: "node", mcpArgs: [BUNDLE_COPY, "mcp"] };
 }
-function sameRealFile(a, b) {
-  try {
-    return realpathSync2(a) === realpathSync2(b);
-  } catch {
-    return false;
-  }
+function assertSafeInitWrite(workspaceRoot, target) {
+  assertPlainWorkspacePath(workspaceRoot, target);
 }
-function isRunningFromSourceCli(workspaceRoot, bundlePath) {
-  if (!bundlePath) {
-    return false;
+function assertInitTargetsSafe(workspaceRoot) {
+  for (const rel of [
+    ".haint/wards.json",
+    BUNDLE_COPY,
+    ".gitignore",
+    MCP_CONFIG,
+    ...HOOK_FILE_NAMES.map((n) => `.kiro/hooks/${n}`)
+  ]) {
+    assertSafeInitWrite(workspaceRoot, join11(workspaceRoot, rel));
   }
-  return existsSync10(join11(workspaceRoot, SOURCE_MCP)) && sameRealFile(resolve4(bundlePath), join11(workspaceRoot, SOURCE_CLI));
-}
-function isLink(p) {
-  try {
-    return lstatSync(p).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-function assertSafeCopyTarget(workspaceRoot, target) {
-  const haint = join11(workspaceRoot, ".haint");
-  for (const p of [haint, join11(haint, "bin"), target]) {
-    if (isLink(p)) {
-      throw new Error(`"${p}" is a symlink or junction; refusing to copy through it`);
-    }
-  }
-  if (existsSync10(haint)) {
-    const rel = relative4(realpathSync2(workspaceRoot), realpathSync2(haint));
-    if (rel.startsWith("..") || rel.split(sep3).includes("..") || resolve4(rel) === rel) {
-      throw new Error(`"${haint}" resolves outside the workspace; refusing to copy`);
-    }
-  }
+  readMcpConfigForUpdate(join11(workspaceRoot, MCP_CONFIG));
 }
 function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(workspaceRoot)) {
   const dir = join11(workspaceRoot, ".kiro", "hooks");
@@ -13711,21 +13664,34 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
     ]);
   }
   for (const [fileName, content] of files) {
-    writeJsonFile(join11(dir, fileName), content);
+    const target = join11(dir, fileName);
+    assertSafeInitWrite(workspaceRoot, target);
+    writeJsonFile(target, content);
     written.push(`.kiro/hooks/${fileName}`);
   }
   return written;
 }
-function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot)) {
-  const file = join11(workspaceRoot, ".kiro", "settings", "mcp.json");
-  let config2 = {};
-  if (existsSync10(file)) {
-    try {
-      config2 = JSON.parse(readFileSync9(file, "utf8"));
-    } catch {
-      config2 = {};
-    }
+function readMcpConfigForUpdate(file) {
+  if (!existsSync9(file)) {
+    return {};
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync9(file, "utf8"));
+  } catch {
+    parsed = void 0;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(
+      `"${file}" exists but is not a valid JSON object; refusing to overwrite it. Fix or remove it, then run haint init again.`
+    );
+  }
+  return parsed;
+}
+function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot)) {
+  const file = join11(workspaceRoot, MCP_CONFIG);
+  assertSafeInitWrite(workspaceRoot, file);
+  const config2 = readMcpConfigForUpdate(file);
   if (!config2.mcpServers || typeof config2.mcpServers !== "object") {
     config2.mcpServers = {};
   }
@@ -13746,7 +13712,7 @@ function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot))
 }
 function readMcpServerNames(workspaceRoot) {
   const file = join11(workspaceRoot, ".kiro", "settings", "mcp.json");
-  if (!existsSync10(file)) {
+  if (!existsSync9(file)) {
     return void 0;
   }
   try {
@@ -13757,23 +13723,31 @@ function readMcpServerNames(workspaceRoot) {
     return [];
   }
 }
-var SOURCE_CLI, SOURCE_MCP, BUNDLE_COPY;
+var SOURCE_CLI, SOURCE_MCP, BUNDLE_COPY, HOOK_FILE_NAMES, MCP_CONFIG;
 var init_kiro_config = __esm({
   "packages/cli/src/kiro-config.ts"() {
     "use strict";
+    init_resolve_realpath();
     init_store();
     SOURCE_CLI = "packages/cli/dist/haint.js";
     SOURCE_MCP = "packages/mcp/dist/index.js";
     BUNDLE_COPY = ".haint/bin/haint.mjs";
+    HOOK_FILE_NAMES = [
+      "haint-guard.json",
+      "haint-observe.json",
+      "haint-vigil.json",
+      "haint-candles.json"
+    ];
+    MCP_CONFIG = ".kiro/settings/mcp.json";
   }
 });
 
 // packages/cli/src/lookthrough.ts
-import { closeSync as closeSync2, existsSync as existsSync11, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync10, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { isAbsolute as isAbsolute5, join as join12 } from "node:path";
 function readCapped2(path) {
   try {
-    if (!existsSync11(path)) {
+    if (!existsSync10(path)) {
       return null;
     }
     const st = statSync3(path);
@@ -13905,7 +13879,7 @@ var init_lookthrough2 = __esm({
 
 // packages/cli/src/session-snapshot.ts
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync as existsSync12, readFileSync as readFileSync11, rmSync as rmSync2 } from "node:fs";
+import { existsSync as existsSync11, readFileSync as readFileSync11, rmSync as rmSync2 } from "node:fs";
 import { join as join13 } from "node:path";
 function snapshotPath(workspaceRoot, sessionId) {
   const safe = sessionId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
@@ -13916,7 +13890,7 @@ function hmacOf(key, value) {
 }
 function ensureSessionSnapshot(workspaceRoot, sessionId, reg) {
   const file = snapshotPath(workspaceRoot, sessionId);
-  if (existsSync12(file)) {
+  if (existsSync11(file)) {
     try {
       return JSON.parse(readFileSync11(file, "utf8"));
     } catch {
@@ -14179,15 +14153,24 @@ function runGuard(workspaceRoot) {
   }
 }
 function isSelfProtectedWithAliases(ev, workspaceRoot) {
-  if (isSelfProtected(ev, workspaceRoot)) {
-    return true;
-  }
-  try {
-    const resolved = resolvedAliasEvent(ev, workspaceRoot);
-    return resolved !== void 0 && isSelfProtected(resolved, workspaceRoot);
-  } catch {
-    return false;
-  }
+  const cache = /* @__PURE__ */ new Map();
+  const resolvePath = (candidate) => {
+    const known = cache.get(candidate);
+    if (known !== void 0) {
+      return known;
+    }
+    let resolved = candidate;
+    if (cache.size < MAX_RESOLUTIONS) {
+      try {
+        resolved = resolveRealpath(workspaceRoot, candidate);
+      } catch {
+        resolved = candidate;
+      }
+    }
+    cache.set(candidate, resolved);
+    return resolved;
+  };
+  return isSelfProtected(ev, workspaceRoot, resolvePath);
 }
 function safeBuildTrail(workspaceRoot, sessionId, hauntingTs) {
   try {
@@ -14275,26 +14258,28 @@ function emitScream(ev, verdict, trailId) {
   process.stderr.write(`${message}
 `);
 }
+var MAX_RESOLUTIONS;
 var init_guard = __esm({
   "packages/cli/src/commands/guard.ts"() {
     "use strict";
     init_dist();
-    init_alias_resolve();
     init_events();
     init_kiro_config();
     init_lookthrough2();
+    init_resolve_realpath();
     init_runtime();
     init_session_snapshot();
     init_trail2();
+    MAX_RESOLUTIONS = 2e3;
   }
 });
 
 // packages/cli/src/gitignore.ts
-import { existsSync as existsSync13, readFileSync as readFileSync12, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync12, readFileSync as readFileSync12, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join14 } from "node:path";
 function ensureGitignore(workspaceRoot, paths) {
   const file = join14(workspaceRoot, ".gitignore");
-  const existing = existsSync13(file) ? readFileSync12(file, "utf8") : "";
+  const existing = existsSync12(file) ? readFileSync12(file, "utf8") : "";
   const present = new Set(
     existing.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "")
   );
@@ -14319,18 +14304,18 @@ var init_gitignore = __esm({
 });
 
 // packages/cli/src/commands/init.ts
-import { existsSync as existsSync14, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync13, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename, dirname as dirname4, join as join15 } from "node:path";
 function chooseWardPath(workspaceRoot, kind) {
   const defaultRel = DECOY_DEFAULT_PATHS[kind];
-  if (!existsSync14(join15(workspaceRoot, defaultRel))) {
+  if (!existsSync13(join15(workspaceRoot, defaultRel))) {
     return defaultRel;
   }
   const dir = dirname4(defaultRel);
   const base = basename(defaultRel);
   for (let i = 1; i < 1e3; i++) {
     const candidate = dir === "." ? `${base}.${i}` : `${dir}/${base}.${i}`;
-    if (!existsSync14(join15(workspaceRoot, candidate))) {
+    if (!existsSync13(join15(workspaceRoot, candidate))) {
       return candidate;
     }
   }
@@ -14349,12 +14334,16 @@ function runInit(options) {
       message: "Workspace already warded."
     };
   }
+  assertInitTargetsSafe(workspaceRoot);
   const entry = resolveHaintEntry(workspaceRoot, options.bundlePath ?? process.argv[1]);
   const createdAt = now();
   const wards = [];
   const gitignorePaths = [".haint/"];
-  for (const kind of DECOY_KINDS) {
-    const rel = chooseWardPath(workspaceRoot, kind);
+  const planned = DECOY_KINDS.map((kind) => ({ kind, rel: chooseWardPath(workspaceRoot, kind) }));
+  for (const { rel } of planned) {
+    assertSafeInitWrite(workspaceRoot, join15(workspaceRoot, rel));
+  }
+  for (const { kind, rel } of planned) {
     const ward = {
       id: WARD_ID_BY_KIND[kind],
       type: "decoy",
@@ -14389,7 +14378,9 @@ function runInit(options) {
     workspaceRoot: toWorkspaceRelative(workspaceRoot, workspaceRoot) || ".",
     wards
   };
+  assertSafeInitWrite(workspaceRoot, registryPath);
   writeJsonFile(registryPath, registry2);
+  assertSafeInitWrite(workspaceRoot, join15(workspaceRoot, ".gitignore"));
   ensureGitignore(workspaceRoot, gitignorePaths);
   writeHookFiles(workspaceRoot, options.candles ?? false, entry);
   mergeMcpConfig(workspaceRoot, entry);

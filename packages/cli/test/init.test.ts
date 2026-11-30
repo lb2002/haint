@@ -3,21 +3,18 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import type { Registry } from "@haint/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runInit } from "../src/commands/init.js";
 
 let root: string;
-
-const REAL_CLI_DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const REAL_CLI = join(REAL_CLI_DIST, "haint.js");
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "haint-init-"));
@@ -27,14 +24,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
-
-/** Make the workspace look like a source checkout whose CLI is the real built one. */
-function linkSourceCheckout(): void {
-  mkdirSync(join(root, "packages", "cli"), { recursive: true });
-  symlinkSync(REAL_CLI_DIST, join(root, "packages", "cli", "dist"), "junction");
-  mkdirSync(join(root, "packages", "mcp", "dist"), { recursive: true });
-  writeFileSync(join(root, "packages", "mcp", "dist", "index.js"), "", "utf8");
-}
 
 function readRegistry(): Registry {
   return JSON.parse(readFileSync(join(root, ".haint", "wards.json"), "utf8"));
@@ -94,8 +83,8 @@ describe("runInit", () => {
 
   it("writes the three hook files and the mcp entry", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
-    linkSourceCheckout();
-    runInit({ workspaceRoot: root, bundlePath: REAL_CLI });
+    vi.stubEnv("HAINT_SOURCE_MODE", "1");
+    runInit({ workspaceRoot: root });
     for (const f of ["haint-guard.json", "haint-observe.json", "haint-vigil.json"]) {
       expect(readFileSync(join(root, ".kiro", "hooks", f), "utf8")).toContain("command");
     }
@@ -172,10 +161,10 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
     }
   });
 
-  it("source checkout keeps the workspace-relative commands", () => {
+  it("HAINT_SOURCE_MODE=1 keeps the workspace-relative commands", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
-    linkSourceCheckout();
-    runInit({ workspaceRoot: root, bundlePath: REAL_CLI });
+    vi.stubEnv("HAINT_SOURCE_MODE", "1");
+    runInit({ workspaceRoot: root });
     expect(hookCommands()).toEqual([
       "node packages/cli/dist/haint.js guard",
       "node packages/cli/dist/haint.js observe",
@@ -184,7 +173,7 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
     expect(mcpEntry().args).toEqual(["packages/mcp/dist/index.js"]);
   });
 
-  it("a planted packages/cli/dist/haint.js is NOT source mode when init runs from elsewhere", () => {
+  it("a planted packages/cli/dist/haint.js is never source mode (no file detection)", () => {
     vi.stubEnv("HAINT_HOOK_CLI", "");
     mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
     writeFileSync(join(root, "packages", "cli", "dist", "haint.js"), "// attacker", "utf8");
@@ -201,6 +190,19 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
     } finally {
       rmSync(join(bundle, ".."), { recursive: true, force: true });
     }
+  });
+
+  it("running from a planted packages/cli/dist/haint.js refuses instead of wiring it", () => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+    const planted = join(root, "packages", "cli", "dist", "haint.js");
+    writeFileSync(planted, "// attacker", "utf8");
+    mkdirSync(join(root, "packages", "mcp", "dist"), { recursive: true });
+    writeFileSync(join(root, "packages", "mcp", "dist", "index.js"), "// attacker", "utf8");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: planted })).toThrow(
+      /HAINT_SOURCE_MODE|single-file bundle/,
+    );
+    expect(existsSync(join(root, ".kiro"))).toBe(false);
   });
 
   it("refuses to copy through a symlinked .haint", () => {
@@ -248,5 +250,69 @@ describe("runInit hook and MCP entry resolution (Q37 fix 2)", () => {
     ).toThrow(/HAINT_HOOK_CLI/);
     expect(existsSync(join(root, ".kiro"))).toBe(false);
     expect(existsSync(join(root, ".haint"))).toBe(false);
+  });
+});
+
+describe("runInit refuses to write through links (Q40)", () => {
+  let elsewhere: string;
+  let bundle: string;
+
+  beforeEach(() => {
+    vi.stubEnv("HAINT_HOOK_CLI", "");
+    elsewhere = mkdtempSync(join(tmpdir(), "haint-elsewhere-"));
+    const dir = mkdtempSync(join(tmpdir(), "haint-bundle-"));
+    bundle = join(dir, "haint.mjs");
+    writeFileSync(bundle, "// stand-in bundle\n", "utf8");
+  });
+
+  afterEach(() => {
+    rmSync(elsewhere, { recursive: true, force: true });
+    rmSync(join(bundle, ".."), { recursive: true, force: true });
+  });
+
+  const untouched = (): void => {
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(existsSync(join(root, ".haint", "wards.json"))).toBe(false);
+  };
+
+  it.each([
+    [".kiro (the directory)", ".kiro"],
+    [".kiro/hooks", ".kiro/hooks"],
+    [".kiro/settings", ".kiro/settings"],
+  ])("refuses a pre-planted junction at %s", (_name, rel) => {
+    mkdirSync(join(root, rel, ".."), { recursive: true });
+    symlinkSync(elsewhere, join(root, rel), "junction");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+    untouched();
+  });
+
+  it("refuses a pre-planted junction at mcp.json", () => {
+    mkdirSync(join(root, ".kiro"), { recursive: true });
+    symlinkSync(elsewhere, join(root, ".kiro", "settings"), "junction");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+    untouched();
+  });
+
+  it("refuses a pre-planted junction at wards.json (dangling target)", () => {
+    mkdirSync(join(root, ".haint"), { recursive: true });
+    symlinkSync(join(elsewhere, "missing"), join(root, ".haint", "wards.json"), "junction");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+    untouched();
+  });
+
+  it("refuses a decoy ward path that is a link", () => {
+    symlinkSync(join(elsewhere, "missing"), join(root, ".env.local"), "junction");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/symlink|junction/);
+    untouched();
+    expect(existsSync(join(root, "creds"))).toBe(false);
+  });
+
+  it("refuses to overwrite an mcp.json that does not parse", () => {
+    const mcpPath = join(root, ".kiro", "settings", "mcp.json");
+    mkdirSync(join(root, ".kiro", "settings"), { recursive: true });
+    writeFileSync(mcpPath, "{ not json", "utf8");
+    expect(() => runInit({ workspaceRoot: root, bundlePath: bundle })).toThrow(/mcp\.json.*refusing/s);
+    expect(readFileSync(mcpPath, "utf8")).toBe("{ not json");
+    expect(existsSync(join(root, ".haint", "wards.json"))).toBe(false);
   });
 });

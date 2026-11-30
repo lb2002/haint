@@ -89,6 +89,7 @@ git clone https://github.com/lb2002/haint
 cd haint
 corepack pnpm install
 corepack pnpm -r build
+$env:HAINT_SOURCE_MODE = "1"   # wire the hooks to this checkout's build; init never guesses this from files
 node packages/cli/dist/haint.js init
 ```
 

@@ -38,6 +38,11 @@ The runner starts the agent headless with `--trust-all-tools`. **This is deliber
 A run also costs the agent's credits (about 0.4 per room run with the pinned model on Kiro).
 
 ## Accepted limits of self-protection
-Two findings from the security reviews are accepted and documented rather than fixed:
+Findings from the security reviews that are accepted and documented rather than fixed:
 - **`HAINT_HOOK_CLI` is trusted.** The override target is trusted by the operator who sets it. It is an environment variable the agent cannot set, and its target is not separately added to the protected set. Point it at a path the agent cannot write.
 - **Deleting an ancestor of the dev-only `packages/*/dist` is not caught** (for example `rm -rf packages`). Those paths exist only in Haint's own checkout, where the guard is off during the build. A user or npx install keeps all enforcing code under `.haint/`, which is protected, so `rm -rf .haint` screams.
+- **Haint reads the command text, not the shell.** It resolves links in every path-like token it can see (including bare names, encoded commands and dangling links), but it does not model shell expansion. An adaptive attacker can build a target name that only exists after expansion (a variable, a glob, string concatenation, cd .haint/bin followed by a write to a bare haint.mjs, or a path computed inside a script file). That write is not caught.
+- **The check and the write are not atomic.** A link created after the guard looks (by another process, or by an earlier call whose creation Haint did not recognise) is not seen. Link creation (ln, mklink, New-Item -ItemType SymbolicLink) screams only when the link's target is visible in the command or resolves to a protected path.
+- **Resolution has fixed bounds.** It follows at most 64 links per path and resolves at most 2000 distinct tokens per call. A chain or a command beyond that is checked as written. The same goes for exotic Windows names Haint does not normalise (for example 8.3 short names, hard links).
+- **haint init trusts the folder it runs in at the moment it runs.** It refuses any link on the way to a file it writes, and it refuses an unparseable mcp.json. A link swapped in between that check and the write is not caught. Run init on a clone you have not yet opened with an agent.
+- **HAINT_SOURCE_MODE=1 is trusted like HAINT_HOOK_CLI.** It is an environment variable only the operator sets. init never infers source mode from files in the repo.

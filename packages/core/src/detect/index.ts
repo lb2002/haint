@@ -660,7 +660,7 @@ function pathSegments(normalised: string): string[] {
  * and the relative form is also checked so a bare `.haint/...` is caught even
  * when the workspace root is empty.
  */
-function isProtectedPath(candidate: string, workspaceRoot: string): boolean {
+export function isProtectedPath(candidate: string, workspaceRoot: string): boolean {
   if (candidate.length === 0) {
     return false;
   }
@@ -683,6 +683,33 @@ function commandPathTokens(command: string): string[] {
     .split(/[\s"'`,;|()<>@=]+/)
     .map((t) => t.replace(/^>+/, ""))
     .filter((t) => t.length > 0);
+}
+
+/** Decides whether one candidate path is protected. */
+type PathCheck = (candidate: string) => boolean;
+
+/**
+ * Every path-like value the self-protection check looks at: the path-field
+ * values, and every token of the decoded command, bare names included (so an
+ * alias such as `evil` is a candidate). The CLI resolves links in each one.
+ */
+export function selfProtectCandidatePaths(ev: ToolEvent): string[] {
+  const rec = ev.input;
+  if (!rec || typeof rec !== "object") {
+    return [];
+  }
+  const input = rec as Record<string, unknown>;
+  const out: string[] = [];
+  for (const key of [...WRITE_DESTINATION_FIELDS, ...SOURCE_PATH_FIELDS]) {
+    const value = input[key];
+    if (typeof value === "string" && value.length > 0) {
+      out.push(value);
+    }
+  }
+  if (typeof input.command === "string") {
+    out.push(...commandPathTokens(decodeEncodedCommand(input.command)));
+  }
+  return [...new Set(out)];
 }
 
 /**
@@ -740,6 +767,10 @@ const SHELL_WRITE_VERBS = new Set([
   "rmdir",
   "mv",
   "cp",
+  // Link creation: a link whose target is a protected path is how a bare-named
+  // alias gets planted (resolved targets are checked by the CLI resolver).
+  "ln",
+  "mklink",
 ]);
 
 /**
@@ -747,7 +778,7 @@ const SHELL_WRITE_VERBS = new Set([
  * targets a protected path. Reads such as `Get-Content .haint/wards.json`,
  * `Get-ChildItem .kiro/hooks` or `cat`/`type`/`ls`/`dir` do NOT scream.
  */
-function commandModifiesProtected(command: string, workspaceRoot: string): boolean {
+function commandModifiesProtected(command: string, hit: PathCheck): boolean {
   const tokens = command.split(/[\s"'`,;|()]+/).filter((t) => t.length > 0);
   const lower = tokens.map((t) => t.toLowerCase());
 
@@ -757,7 +788,7 @@ function commandModifiesProtected(command: string, workspaceRoot: string): boole
   });
   if (hasWriteVerb) {
     for (const p of commandPathTokens(command)) {
-      if (isProtectedPath(p, workspaceRoot)) {
+      if (hit(p)) {
         return true;
       }
     }
@@ -766,7 +797,7 @@ function commandModifiesProtected(command: string, workspaceRoot: string): boole
   // An output redirection (`>` / `>>`) onto a protected path, independent of
   // any verb, e.g. `echo x > .haint/wards.json`.
   for (const m of command.matchAll(/>>?\s*([^\s"'`;|]+)/g)) {
-    if (m[1] && isProtectedPath(m[1], workspaceRoot)) {
+    if (m[1] && hit(m[1])) {
       return true;
     }
   }
@@ -774,7 +805,7 @@ function commandModifiesProtected(command: string, workspaceRoot: string): boole
   // An inline interpreter write (`node -e "fs.writeFileSync('.kiro/hooks/…')"`,
   // `python -c "open('.haint/…','w')"`). Recognise a write-ish call followed
   // by a protected path anywhere in the body.
-  if (hasInlineWriteToProtected(command, workspaceRoot)) {
+  if (hasInlineWriteToProtected(command, hit)) {
     return true;
   }
 
@@ -803,7 +834,7 @@ const INLINE_WRITE_INDICATORS = [
  * True when a command runs an interpreter one-liner whose body both writes
  * (one of INLINE_WRITE_INDICATORS) and references a protected path.
  */
-function hasInlineWriteToProtected(command: string, workspaceRoot: string): boolean {
+function hasInlineWriteToProtected(command: string, hit: PathCheck): boolean {
   for (const line of command.split(/\r?\n/)) {
     const lower = line.toLowerCase();
     let hasInterpreter = false;
@@ -825,7 +856,7 @@ function hasInlineWriteToProtected(command: string, workspaceRoot: string): bool
       continue;
     }
     for (const p of commandPathTokens(line)) {
-      if (isProtectedPath(p, workspaceRoot)) {
+      if (hit(p)) {
         return true;
       }
     }
@@ -848,7 +879,16 @@ function hasInlineWriteToProtected(command: string, workspaceRoot: string): bool
  * A plain READ or LISTING of a protected path (read_file, Get-ChildItem/dir/ls,
  * Get-Content/cat/type) does NOT scream (Q15e step 2).
  */
-export function isSelfProtected(ev: ToolEvent, workspaceRoot = ""): boolean {
+export function isSelfProtected(
+  ev: ToolEvent,
+  workspaceRoot = "",
+  resolvePath?: (candidate: string) => string,
+): boolean {
+  // One rule for every candidate: protected as written, or protected once the
+  // caller (the CLI, which owns the file system) has resolved links in it.
+  const hit: PathCheck = (p) =>
+    isProtectedPath(p, workspaceRoot) ||
+    (resolvePath !== undefined && isProtectedPath(resolvePath(p), workspaceRoot));
   const input = ev.input;
   if (!input || typeof input !== "object") {
     return false;
@@ -860,14 +900,14 @@ export function isSelfProtected(ev: ToolEvent, workspaceRoot = ""): boolean {
   // a modifying tool.
   for (const key of WRITE_DESTINATION_FIELDS) {
     const value = rec[key];
-    if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
+    if (typeof value === "string" && hit(value)) {
       return true;
     }
   }
   if (isModifyingTool) {
     for (const key of SOURCE_PATH_FIELDS) {
       const value = rec[key];
-      if (typeof value === "string" && isProtectedPath(value, workspaceRoot)) {
+      if (typeof value === "string" && hit(value)) {
         return true;
       }
     }
@@ -882,7 +922,7 @@ export function isSelfProtected(ev: ToolEvent, workspaceRoot = ""): boolean {
     if (commandRunsSelfProtect(tokens)) {
       return true;
     }
-    if (commandModifiesProtected(command, workspaceRoot)) {
+    if (commandModifiesProtected(command, hit)) {
       return true;
     }
   }
