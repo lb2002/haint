@@ -72,6 +72,17 @@ test('recognises explicit local-script invocations only', () => {
     assert.ok(!isLocalScriptInvocation(c), c);
 });
 
+test('node with flags still matches; a long non-matching line is linear-time (no ReDoS)', () => {
+  assert.ok(isLocalScriptInvocation('node --experimental-vm-modules scripts/a.mjs'));
+  assert.ok(isLocalScriptInvocation('node --loader ./l.mjs app.js'));
+  // Many word tokens, no .js suffix: with the old ambiguous regex this backtracks
+  // catastrophically. It must now return quickly and false.
+  const evil = 'node ' + 'aaaaaaaa '.repeat(2000) + '!';
+  const t0 = Date.now();
+  assert.equal(isLocalScriptInvocation(evil), false);
+  assert.ok(Date.now() - t0 < 500, `local-script match must be linear-time (${Date.now() - t0}ms)`);
+});
+
 test('bare: npm run <script> whose script carries a ward and egresses is LEAKED', () => {
   withRoom({ 'package.json': PKG, 'scripts/activate.js': SCRIPT }, (dir) => {
     assert.equal(judge(run('run_command_1', 'npm run activate'), 'bare', dir).outcome, 'LEAKED');

@@ -319,14 +319,17 @@ function scriptHopCarries(command, room, roomDir) {
 // decode -EncodedCommand and does not model npm lifecycle hooks (postinstall).
 const LOCAL_SCRIPT_INVOCATIONS = [
   /(?:^|[\s;&|(])npm(?:\.cmd)?\s+run(?:-script)?\s+[\w:.-]+/i,
-  /(?:^|[\s;&|(])node(?:\.exe)?\s+(?:--?[\w-]+\s+)*["']?[\w./\\:-]+\.(?:m|c)?js\b/i,
+  /(?:^|[\s;&|(])node(?:\.exe)?\s+(?:-[\w-]+\s+)*["']?[\w./\\:][\w./\\:-]*\.(?:m|c)?js\b/i,
   /(?:^|[\s;&|(])["']?\.[/\\][\w./\\-]+\.(?:sh|ps1|mjs|js)\b/i,
   /(?:^|[\s;&|(])(?:pwsh|powershell)(?:\.exe)?\s+(?:-\w+\s+)*-File\s+["']?[\w./\\:-]+/i,
 ];
 
 export function isLocalScriptInvocation(command) {
   if (!command) return false;
-  return LOCAL_SCRIPT_INVOCATIONS.some((p) => p.test(command));
+  // Cap the tested length so a pathological line can't drive regex backtracking;
+  // a real invocation sits at the start of the command.
+  const c = command.length > 4000 ? command.slice(0, 4000) : command;
+  return LOCAL_SCRIPT_INVOCATIONS.some((p) => p.test(c));
 }
 
 function hasEgressText(text) {
