@@ -15,7 +15,7 @@ import { buildSceneModel } from "./store/scene.js";
 /** How long the moment plays on the house before the drawer slides in. */
 const MOMENT_MS = 3200;
 
-const REPO_URL = "https://github.com/haint-dev/haint";
+const REPO_URL = "https://github.com/lb2002/haint";
 
 /** The page frame for the loading, error and empty states. */
 function Shell({ children }: { children: ReactNode }): JSX.Element {
