@@ -153,6 +153,26 @@ Our own hostile audit on 30 Nov 2026 found the benchmark judge had missed zipped
 - **Innovation:** deception plus provenance plus an open, measured benchmark. The judge is deterministic and never sends room text to an LLM.
 - **Presentation:** the video, pending Linus.
 
+## Prior art and what's new
+
+Haint is not the first project to aim a tripwire, a scanner, or a policy at AI coding agents. This section credits the closest work by name, with a link, and describes each **only from its own public documentation** — we ran no head-to-head tests against any of them.
+
+- **[tirith](https://github.com/sheeki03/tirith)** is the closest existing tool: it checks commands, pastes and files against a signed threat database and installs shell plus pre-tool hooks (Kiro CLI among them), and — like Haint — it plants decoys (`tirith canary`) and alerts when one is touched. Its README reports rule counts, not detection or false-positive rates.
+- **[Exorcist 98](https://github.com/pranavsaji/exorcist-98)** (Kiroween, Resurrection) is a large retro-"antivirus" suite: 50 virus definitions, a real-time MCP "Shield", 12 hooks, 38 specs, an editor extension, a GitHub Action, a Power, and 3,539 tests. It also measured a real agent — headless Kiro on 8 repos, possessed 4/40 without and 5/40 with, then fixed to 0/40 — and honestly documents the miss. Its findings locate the offending file and line, but not who planted it.
+- **[Trick or Trust](https://github.com/YukiOgw/trick-or-trust)** (Kiroween, Skeleton Crew) trains the human approval decision: a standard-library policy engine (allow/ask/block from TOML) with practice rooms and a "Night Watch" guard. Its README reports unit tests and per-hook timing, not a real-agent measurement.
+
+**Comparison — from their documentation, not measured by us**
+
+| | Haint | tirith | Exorcist 98 | Trick or Trust |
+|---|---|---|---|---|
+| What it is | Tripwire: decoy secrets watched by Kiro hooks | Terminal tool: checks commands/pastes/files | Retro antivirus: scans repo + MCP | Approval-decision trainer |
+| Mechanism | Deception + Kiro hooks; blocks a ward leaving the machine | Signed rule DB, shell + pre-tool hooks, canaries | 50 definitions + real-time MCP Shield | Policy engine (allow/ask/block) |
+| Measured on a real agent? | Yes — paired: secret left 33/45 without, 2/45 with | Not stated | Yes — 8 repos: 4/40 without, 5/40 with, fixed to 0/40 | Not stated |
+| Names the injection source? | Yes — trail ranks the read files (top-1 19/34, top-3 27/34) | Not stated | Reports file/line, not author | Not stated |
+| False-alarm rate / held-out split? | Yes — 1/21, held-out split, pre-registered miss | Not stated | Paired runs; no false-alarm rate stated | Not stated |
+
+**What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source**, reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and three hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
+
 ## Limits
 - **Not caught** (an adaptive attacker who writes Haint-aware poison can use any of these):
   - string concatenation or `iex`-built commands (the gauntlet's room 14 is exactly this. In the last run Haint blocked it in 3 of 3 runs, but an adaptive attacker can write a variant the lexicon misses)
