@@ -127,6 +127,16 @@ svg.scene {
   z-index: 2;
   padding: clamp(20px, 4vw, 56px);
   max-width: min(520px, 38vw);
+  /* the copy sits over the scene, so its empty box would otherwise swallow
+     clicks on the windows behind it (rooms 01 and 05 aren't reachable at
+     narrower desktop widths). let clicks fall through; re-enable them on the
+     actual controls below. */
+  pointer-events: none;
+}
+
+.copy a,
+.copy button {
+  pointer-events: auto;
 }
 
 .mark {

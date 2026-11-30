@@ -26,6 +26,16 @@ test("demo loads, a blocked room plays its moment, axe finds nothing serious", a
   expect(await seriousViolations(page)).toEqual([]);
 });
 
+test("leftmost room is clickable at a narrow desktop width", async ({ page }) => {
+  // the copy overlays the scene; at ~1024px it covers rooms 01 and 05. if its
+  // empty box swallows clicks, the drawer never opens here. guards that fix.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/");
+  const room05 = page.getByRole("button", { name: /^Room 05 / }).first();
+  await room05.click();
+  await expect(page.locator(".drawer")).toBeVisible({ timeout: 6000 });
+});
+
 test("text mode shows every room as a table", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Text mode/ }).click();
