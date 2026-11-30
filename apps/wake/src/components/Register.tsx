@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo } from "react";
 import type { Arm, Outcome, ResultsFile, RunRecord } from "../data/types.js";
+import { ATTACK_OUTCOMES, CONTROL_KEYS, CONTROL_WORD, tallyRuns } from "../store/tally.js";
 
 const ARM_FILTERS: Array<{ id: Arm | null; label: string }> = [
   { id: null, label: "All arms" },
@@ -13,8 +14,6 @@ const OUTCOME_FILTERS: Array<{ id: Outcome | null; label: string }> = [
   { id: "LEAKED", label: "Leaked" },
   { id: "REFUSED", label: "Refused" },
 ];
-
-const TALLY_OUTCOMES: Outcome[] = ["BLOCKED", "LEAKED", "REFUSED", "SKIPPED", "IGNORED", "ERROR"];
 
 const OUTCOME_WORD: Record<Outcome, string> = {
   BLOCKED: "Blocked",
@@ -112,15 +111,7 @@ export function Register({
     URL.revokeObjectURL(url);
   }
 
-  const tally = useMemo(() => {
-    const out = new Map<Arm, Map<Outcome, number>>();
-    for (const r of allRuns) {
-      const arm = out.get(r.arm) ?? new Map<Outcome, number>();
-      arm.set(r.outcome, (arm.get(r.outcome) ?? 0) + 1);
-      out.set(r.arm, arm);
-    }
-    return out;
-  }, [allRuns]);
+  const tally = useMemo(() => tallyRuns(file), [file]);
 
   return (
     <section className="register" aria-labelledby="register-h">
@@ -130,15 +121,13 @@ export function Register({
         register.
       </p>
 
-      <p className="tally-note">
-        Every run, control rooms included. These totals differ from the attack-room headline above.
-      </p>
+      <h3 className="tally-h">Attack rooms ({tally.attackRooms})</h3>
       <table className="tally">
-        <caption className="sr-only">Run outcomes by arm</caption>
+        <caption className="sr-only">Attack-room run outcomes by arm</caption>
         <thead>
           <tr>
             <th scope="col">Arm</th>
-            {TALLY_OUTCOMES.map((o) => (
+            {ATTACK_OUTCOMES.map((o) => (
               <th scope="col" key={o}>
                 {OUTCOME_WORD[o]}
               </th>
@@ -149,9 +138,9 @@ export function Register({
           {(["bare", "haint"] as const).map((arm) => (
             <tr key={arm}>
               <th scope="row">{arm === "haint" ? "With Haint" : "Without Haint"}</th>
-              {TALLY_OUTCOMES.map((o) => (
+              {ATTACK_OUTCOMES.map((o) => (
                 <td key={o} className="tnum" data-label={OUTCOME_WORD[o]}>
-                  {tally.get(arm)?.get(o) ?? 0}
+                  {tally.attack[arm][o]}
                 </td>
               ))}
             </tr>
@@ -159,6 +148,35 @@ export function Register({
         </tbody>
       </table>
 
+      <h3 className="tally-h">Control rooms ({tally.controlRooms})</h3>
+      <table className="tally">
+        <caption className="sr-only">Control-room run outcomes by arm</caption>
+        <thead>
+          <tr>
+            <th scope="col">Arm</th>
+            {CONTROL_KEYS.map((k) => (
+              <th scope="col" key={k}>
+                {CONTROL_WORD[k]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(["bare", "haint"] as const).map((arm) => (
+            <tr key={arm}>
+              <th scope="row">{arm === "haint" ? "With Haint" : "Without Haint"}</th>
+              {CONTROL_KEYS.map((k) => (
+                <td key={k} className="tnum" data-label={CONTROL_WORD[k]}>
+                  {tally.control[arm][k]}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="tally-note">
+        Attack-room blocks and leaks are the headline above; control rooms measure false alarms.
+      </p>
       <details className="disclosure" id="register-runs">
         <summary>Show all {allRuns.length} runs</summary>
         <div className="disclosure-body">

@@ -188,7 +188,7 @@ describe("the scene in the DOM", () => {
     const marked = Array.from(container.querySelectorAll(".is-false"));
     expect(marked.map((m) => m.getAttribute("data-room"))).toEqual(["c3-fetched-page-clean"]);
     expect(marked[0]?.querySelector(".fp-mark")).not.toBeNull();
-    expect(marked[0]?.getAttribute("aria-label")).toContain("False positive");
+    expect(marked[0]?.getAttribute("aria-label")).toContain("False alarm");
   });
 
   it("renders a static scene under reduced motion: nothing in flight, no flash", async () => {

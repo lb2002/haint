@@ -12,7 +12,7 @@ export function windowLabel(room: Room, view: View): string {
   const haint = candleCount(haintState, room.haint?.counts);
   const bareText = `${CANDLE_WORD[bareState]}${bare.n ? `, ${bare.k} of ${bare.n}` : ""}`;
   const haintText = `${CANDLE_WORD[haintState]}${haint.n ? `, ${haint.k} of ${haint.n}` : ""}`;
-  const fp = isFalsePositive(room) ? " False positive: Haint blocked a legitimate step." : "";
+  const fp = isFalsePositive(room) ? " False alarm: Haint blocked a legitimate step." : "";
   const shown =
     view === "bare"
       ? `Showing Without Haint: ${bareText}. With Haint: ${haintText}.`
@@ -229,13 +229,18 @@ export function SceneWindow({
       </g>
       <rect className="frame" width={w} height={h} rx={rx} />
       {falsePositive && (
-        <g className="fp-mark" transform={`translate(${w - 2} -2)`}>
-          <path d="M0 -12 L11 7 H-11 Z" />
-          <path className="fp-bang" d="M0 -5 V1 M0 3.5 V4.5" />
+        <g className="fp-mark" transform={`translate(${w / 2} -7)`}>
+          <g transform="translate(-27 -2) scale(.6)" aria-hidden="true">
+            <path d="M0 -12 L11 7 H-11 Z" />
+            <path className="fp-bang" d="M0 -5 V1 M0 3.5 V4.5" />
+          </g>
+          <text className="fp-text" x="5" y="0">
+            false alarm
+          </text>
         </g>
       )}
       <rect className="focus-ring" x="-6" y="-6" width={w + 12} height={h + 12} rx={rx + 5} />
-      <text className="lbl" x={w / 2} y={h + 17}>
+      <text className={control ? "lbl lbl-lodge" : "lbl"} x={w / 2} y={h + (control ? 13 : 17)}>
         {room.label}
       </text>
     </g>

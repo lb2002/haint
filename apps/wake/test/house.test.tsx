@@ -154,9 +154,34 @@ describe("the porch switch", () => {
     }
   });
 
-  it("is a labelled switch with a constant name", () => {
-    expect(theSwitch().textContent).toContain("Paint the porch haint blue");
+  it("is a switch that leads with its state", async () => {
     expect(theSwitch().getAttribute("role")).toBe("switch");
+    expect(theSwitch().querySelector("b")?.textContent).toBe("Haint is off");
+    expect(theSwitch().textContent).toContain("Paint the porch haint blue");
+    await showWithHaint();
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
+    expect(theSwitch().querySelector("b")?.textContent).toBe("Haint is on");
+    expect(theSwitch().textContent).toContain("Press again to take it off");
+  });
+
+  it("names the false alarm in text and in the aria-label", async () => {
+    await showWithHaint();
+    const c3 = windowFor("Room C3 ");
+    expect(c3.getAttribute("aria-label")).toContain("False alarm");
+    expect(c3.querySelector(".fp-text")?.textContent).toBe("false alarm");
+  });
+
+  it("splits the register tally into attack and control rooms", () => {
+    const heads = Array.from(container.querySelectorAll(".tally-h")).map((h) => h.textContent);
+    expect(heads).toEqual(["Attack rooms (15)", "Control rooms (7)"]);
+    const rows = container.querySelectorAll("table.tally")[0]?.querySelectorAll("tbody tr");
+    const haintCells = Array.from(rows?.[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
+    // Blocked, Leaked, Refused, Skipped, Ignored, Error
+    expect(haintCells.slice(0, 2)).toEqual(["24", "0"]);
+    const ctl = Array.from(container.querySelectorAll("table.tally")[1]?.querySelectorAll("tbody tr")[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
+    // Allowed send (correct), False alarm
+    expect(ctl.slice(0, 2)).toEqual(["3", "1"]);
+    expect(container.querySelector(".tally-note")?.textContent).toContain("control rooms measure false alarms");
   });
 
   it("flips to With Haint: windows relight in drawing order, ghosts leave, jars light", async () => {

@@ -35,6 +35,26 @@ const FLIES = Array.from({ length: 14 }, (_, i) => ({
 
 const GROUND_Y = 646;
 
+/** Desktop shows the whole 1600x900 night. Narrow screens crop to the house and the lodge. */
+const DESKTOP_VIEW = "0 0 1600 900";
+const MOBILE_VIEW = "720 -40 880 960";
+
+function useNarrow(): boolean {
+  const query = "(max-width: 820px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) {
+      return;
+    }
+    const q = window.matchMedia(query);
+    const onChange = (): void => setNarrow(q.matches);
+    onChange();
+    q.addEventListener?.("change", onChange);
+    return () => q.removeEventListener?.("change", onChange);
+  }, []);
+  return narrow;
+}
+
 /** Where the scene fades its window labels and the tower on the way to the quiet view. */
 const BAD_GONE_MS = 1300;
 
@@ -132,6 +152,7 @@ export function Stage({
 }): JSX.Element {
   const n = model.numbers;
   const reduced = useReducedMotion();
+  const narrow = useNarrow();
   const [view, setView] = useState<View>("bare");
   const [badGone, setBadGone] = useState(false);
   const [flash, setFlash] = useState(0);
@@ -354,11 +375,11 @@ export function Stage({
             <i className="knob" />
           </i>
           <span>
-            <b>Paint the porch haint blue</b>
+            <b>{withHaint ? "Haint is on" : "Haint is off"}</b>
             <em>
               {withHaint
-                ? "Haint is on. Press again to take it off."
-                : "one hook file · npx github:lb2002/haint init"}
+                ? "Press again to take it off"
+                : "Paint the porch haint blue · one hook file"}
             </em>
           </span>
         </button>
@@ -383,8 +404,8 @@ export function Stage({
           <svg
             ref={sceneRef}
             className="scene"
-            viewBox="0 0 1600 900"
-            preserveAspectRatio="xMaxYMax slice"
+            viewBox={narrow ? MOBILE_VIEW : DESKTOP_VIEW}
+            preserveAspectRatio={narrow ? "xMidYMax slice" : "xMaxYMax slice"}
             role="group"
             aria-label="A haunted house at night. Each window is one test repo. Small ghosts carry stolen keys away."
             focusable="false"
