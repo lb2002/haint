@@ -92,7 +92,7 @@ function runSubagentStop(workspaceRoot: string): number {
       type: "subagent_stop",
       ts: new Date().toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...(agent ? { agent: redactLabel(agent, secrets).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60) } : {}),
+      ...(agent ? { agent: redactAgentLabel(agent, secrets) } : {}),
       hauntings,
     });
   } catch {
@@ -101,9 +101,29 @@ function runSubagentStop(workspaceRoot: string): number {
   return 0;
 }
 
-/** The subagent's RAW name from a `SubagentStop` payload, if any. Redaction and the
- * normalise/cap happen at the call site, AFTER secrets are masked — never before, so a
- * ward value with punctuation or over the cap length cannot slip past redaction. */
+/**
+ * Mask every secret from a subagent label, then normalise and cap it.
+ *
+ * Two differentials to close, not one:
+ *  - redact BEFORE normalising, or a ward value with punctuation (`sk/live+a=b`)
+ *    is stripped before `redactLabel` can match it; and
+ *  - redact AFTER normalising too, because normalising can turn a value that did
+ *    NOT match a secret INTO one — `ppt:3361…` is not the ward `ppt_3361…`, but
+ *    once `:` becomes `_` it is. So the second pass masks both the raw secrets
+ *    and their normalised forms. The length cap is last, once nothing is left to
+ *    leak (`redactLabel` masks the whole secret, so truncating can't bare one).
+ */
+function redactAgentLabel(agent: string, secrets: string[]): string {
+  const normalize = (s: string) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
+  const once = normalize(redactLabel(agent, secrets));
+  const twice = redactLabel(once, [...secrets, ...secrets.map(normalize)]);
+  return twice.slice(0, 60);
+}
+
+/** The subagent's RAW name from a `SubagentStop` payload, if any. Redaction, the
+ * normalise and the length cap all happen in `redactAgentLabel`, never before the
+ * raw value reaches it, so no ward value can slip past on either side of the
+ * normalise. */
 function agentFromPayload(raw: string): string | undefined {
   try {
     const body = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;

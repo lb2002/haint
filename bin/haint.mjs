@@ -16078,12 +16078,18 @@ function runSubagentStop(workspaceRoot) {
       type: "subagent_stop",
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...agent ? { agent: redactLabel(agent, secrets).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60) } : {},
+      ...agent ? { agent: redactAgentLabel(agent, secrets) } : {},
       hauntings
     });
   } catch {
   }
   return 0;
+}
+function redactAgentLabel(agent, secrets) {
+  const normalize = (s) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
+  const once = normalize(redactLabel(agent, secrets));
+  const twice = redactLabel(once, [...secrets, ...secrets.map(normalize)]);
+  return twice.slice(0, 60);
 }
 function agentFromPayload(raw) {
   try {

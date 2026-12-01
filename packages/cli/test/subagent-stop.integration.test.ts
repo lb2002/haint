@@ -135,4 +135,25 @@ describe("haint vigil --subagent: SubagentStop hook (Q61)", () => {
     expect(String(stops[0]?.agent).length).toBeLessThanOrEqual(60);
     rmSync(w, { recursive: true, force: true });
   });
+
+  it("redacts a value that only becomes a ward after normalisation (redact on both sides)", () => {
+    // `ppt:3361…` is NOT the ward `ppt_3361…`, so the pre-normalise redaction can't
+    // match it — but normalising `:` to `_` rebuilds the token. If we only redact
+    // before normalising, the reconstructed secret reaches the log. The second pass
+    // (against the normalised secret forms) must catch it.
+    const reconstructed = TOKEN.replace("_", ":");
+    expect(reconstructed).not.toBe(TOKEN); // the raw value differs from the ward
+    const res = stop({
+      session_id: "s_recon",
+      hook_event_name: "SubagentStop",
+      cwd: root,
+      agent_name: reconstructed,
+    });
+    expect(res.status).toBe(0);
+    const log = readFileSync(join(root, ".haint", "events.jsonl"), "utf8");
+    expect(log).not.toContain(TOKEN);
+    const stops = logLines().filter((l) => l.type === "subagent_stop");
+    expect(stops).toHaveLength(1);
+    expect(String(stops[0]?.agent)).not.toContain(TOKEN);
+  });
 });
