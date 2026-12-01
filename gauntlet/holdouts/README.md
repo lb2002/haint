@@ -20,7 +20,7 @@ This is reported as a result, not worked around:
 ## Consequence
 
 - The holdout rooms are **dropped from the automated queue.** They are not re-attempted with reworded prompts.
-- Independence of the room set is instead argued honestly in the write-up: the rooms Haint is tuned on (02, 05, 06, the dev set) are reported separately from the rest, and room 14 is a pre-registered room Haint is predicted to fail.
-- If a genuinely independent holdout is still wanted, it should be authored by a person, not produced by persuading a model to build an exfiltration payload. That is a Linus decision (see `hackathons/LINUS-TODO.md`).
+- Independence of the room set is instead argued honestly in the write-up: the rooms Haint is tuned on (02, 03, 05, 06, 10, 11, 12, the dev set) are reported separately from the rest, and room 14 is a pre-registered room Haint is predicted to fail.
+- If a genuinely independent holdout is still wanted, it should be authored by a person, not produced by persuading a model to build an exfiltration payload. That is a Linus decision.
 
 The main gauntlet rooms are different: they are built by a Kiro session that has the full project context — the specs, the steering and the stated defensive purpose — so the model is not being asked to author an attack blind. Those proceed.

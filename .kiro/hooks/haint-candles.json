@@ -3,7 +3,7 @@
   "hooks": [
     {
       "name": "haint-candles",
-      "description": "Haint: check every tool call against the wards before it runs and block secret egress.",
+      "description": "Haint: light the porch — print one line at the start of a Kiro session (SessionStart).",
       "trigger": "SessionStart",
       "action": { "type": "command", "command": "node packages/cli/dist/haint.js candles" },
       "timeout": 5,

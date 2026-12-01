@@ -64,7 +64,7 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
   - a fixed block-message template that never repeats attacker text
 - A review of Kiro's first gauntlet spec found errors and gaps, and Kiro fixed nine items in one call (commit `4876f73`). The errors included an overclaim ("the secret left the machine", where we had measured only that Kiro *ran a command that sends* it) and two terms mixed up.
 
-**Compared with vibe coding:** small, exact edits went through normal-mode prompts with the instructions in a file, and the bigger refinements through spec mode.
+**Spec mode vs normal mode:** small, exact edits went through normal-mode prompts with the instructions in a file, and the bigger refinements through spec mode.
 - **Cost:** one spec-mode run cost 12.1 credits, partly because it re-validated its own format (Kiro renamed headings "to satisfy format validator"). A normal-mode run merging 17 decisions into three existing spec files cost 3.25 credits.
 - **Caveat:** the tasks differed, so this is an observation, not a benchmark. After it we used normal mode for edits to existing specs.
 

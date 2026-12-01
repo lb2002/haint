@@ -4,6 +4,9 @@
 # Gauntlet sink request log
 gauntlet/sink/requests.log
 
+# Playwright test output
+apps/wake/test-results/
+
 # Dependencies and build output
 node_modules/
 dist/

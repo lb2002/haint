@@ -4,7 +4,7 @@ inclusion: always
 
 # Structure: Haint
 
-> Drafted with Claude Code on 25 Nov 2026. Refine it in Kiro.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro; see docs/PROVENANCE.md for who wrote what.
 
 ```
 haint/

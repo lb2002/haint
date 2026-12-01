@@ -1,6 +1,6 @@
 # Implementation Plan: haint-core
 
-> DRAFT written with Claude Code on 25 Nov 2026. In Kiro, regenerate it from the design or edit it, then run the tasks one at a time.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro in spec mode and run task by task; see docs/PROVENANCE.md.
 > Updated 26 Nov 2026: added tasks for D3 (self-protection), D1/D2/D10/D11/D14 (guarded wards, allow-list, paths, redaction, failure mode), D15/D12/D13 (trail signal, scream format, vigil), D7/D5/D8/D9 (encoded command, upload look-through, git add, writes), D6 (script look-through), D17 (warden agent and Power packaging).
 
 - [ ] 1. Scaffold and spike

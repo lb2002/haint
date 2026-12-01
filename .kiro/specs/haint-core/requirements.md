@@ -1,6 +1,6 @@
 # Requirements Document
 
-> DRAFT written with Claude Code on 25 Nov 2026. Open it in Kiro spec mode, then refine and regenerate. See `KIRO-USAGE-NOTES.md`.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro in spec mode; see docs/PROVENANCE.md for who wrote what.
 > Updated 26 Nov 2026: merged guarded-ward protection and all D-decisions from the probe debrief.
 
 ## Introduction

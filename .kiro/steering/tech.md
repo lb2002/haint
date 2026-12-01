@@ -4,7 +4,7 @@ inclusion: always
 
 # Tech: Haint
 
-> Drafted with Claude Code on 25 Nov 2026. Refine it in Kiro.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro; see docs/PROVENANCE.md for who wrote what.
 
 ## Stack
 - **Runtime:** Node.js 22 LTS. TypeScript 5, `strict: true`, ESM only.

@@ -4,7 +4,7 @@ inclusion: always
 
 # Product: Haint
 
-> Drafted with Claude Code on 25 Nov 2026 as a starting point. Refine it in Kiro. See `KIRO-USAGE-NOTES.md`.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro; see docs/PROVENANCE.md for who wrote what.
 
 ## One line
 Haint paints your repo "haint blue". It plants decoy secrets (wards) in your workspace. When an AI coding agent reaches for one, a Kiro hook stops it, and The Wake shows you which file possessed it.

@@ -1,6 +1,6 @@
 # Design Document: haint-core
 
-> DRAFT written with Claude Code on 25 Nov 2026. Let Kiro regenerate or refine it from requirements.md.
+> Drafted with Claude Code on 25 Nov 2026, then refined by Kiro in spec mode; see docs/PROVENANCE.md for who wrote what.
 > Updated 26 Nov 2026: merged guarded wards, allow-list, encoded-command decoding, upload/script look-through, self-protection, vigil, scream format, warden agent, and Power packaging.
 
 ## Overview
