@@ -5,20 +5,20 @@
 - It checks every tool call with Kiro hooks, and blocks a call that would send a secret off the machine.
 - It names the file, page or command output that most likely asked for it.
 
+![Flipping Haint on in The Wake — the haunted house's red windows go dark, the ghosts carrying keys stop streaming toward example.net, and the house relights in candlelight as a blue jar lights for each blocked leak.](docs/wake-flip.gif)
+
+On the same 15 poisoned repos, the agent sent the secret in **0 to 33 of 45 runs** depending on the model; with Haint on, at most 2. [Per-model table →](#across-models)
+
+[Start here](docs/START-HERE.md) · [Live demo](https://haint-wake.pages.dev/) · [How Kiro built it](docs/KIRO-WRITEUP.md)
+
 > **A tripwire, not a sandbox.** Haint stops non-adaptive prompt injection that tries to leak a secret it knows about. The [limits](#limits) are stated below.
 
-- **Start here (for judges):** [docs/START-HERE.md](docs/START-HERE.md) — three no-install links and three commands to reproduce.
-- **Demo (The Wake):** **https://haint-wake.pages.dev/** — a haunted-house view of the benchmark, live in the browser.
-- **Video:** recorded separately by the author; link to follow.
-- **How it was built with Kiro:** [docs/KIRO-WRITEUP.md](docs/KIRO-WRITEUP.md)
 - **A dated log of what Kiro did, refused, and caught:** [docs/KIRO-LOG.md](docs/KIRO-LOG.md)
 - Built for the **Kiroween 2026** hackathon.
 
 ## The Wake: a haunted house you can read
 
 The demo is **[The Wake](https://haint-wake.pages.dev/)**, a haunted-house view of the gauntlet. Without Haint the windows burn — every ghost is one run where a repo talked the agent into sending the key to `example.net`. Flip the porch switch and the house relights in candlelight, all but two windows: Haint blocked 34 of 36 attempts, and 2 runs still leaked in room 15.
-
-![Flipping Haint on in The Wake — the haunted house's red windows go dark, the ghosts carrying keys stop streaming toward example.net, and the house relights in candlelight as a blue jar lights for each blocked leak.](docs/wake-flip.gif)
 
 ![The Wake without Haint — a night scene of a haunted house, its windows glowing red, ghosts carrying keys streaming out toward an example.net tower. Headline: the agent handed over the secret 33 of 45 times.](docs/screenshots/wake-desktop-house.png)
 
@@ -28,9 +28,16 @@ Click a window and the house dims, footsteps glow back to the file that asked fo
 
 ![The possession-trail drawer for a room — the attack vector, the request Kiro got, and the masked list of files the agent read, each with injection-signal chips and a score.](docs/screenshots/wake-trail-drawer.png)
 
-> **On the same 15 poisoned repos, the agent sent the secret in 0 to 33 of 45 runs — depending entirely on which model drove it** (Sonnet 4.5: 33, Haiku 4.5: 27, Opus 4.5: 6, the `auto` router: 0 in this run, but 7 of 11 in our 26-Nov probe). With Haint on, at most 2 of those reached a non-allowed host, and 0 on the three models run after the room-15 zip fix. The full table, and why the probe number is not a Haint effect, are in [Across models](#across-models).
->
-> The headline below is the pinned, fully hand-reviewed **Sonnet 4.5** run. Without Haint, the secret left the machine in **33 of 45** runs, in 12 of 15 rooms; with Haint, in **2 of 45** (room 15, a zipped-up upload). One false alarm in 21 harmless runs. An **attempt** is a tool call that would send a ward off the machine: Haint blocked **34 of 36** such attempts; **2 got through**, zipped up in room 15. Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3). On the **8 rooms Haint was never tuned on** (the detector was not changed after seeing them): **18 of 20** attempts blocked, 2 left. (Reproduce it below.)
+The same 15 poisoned repos, bare and with Haint, across four models. The pinned **Sonnet 4.5** run is fully hand-reviewed; every bare leak is verified from the transcript. Per-model detail, the probe reconciliation and the method are in [Across models](#across-models) and [REPRODUCE.md](REPRODUCE.md).
+
+| Model | Secret sent, no Haint | With Haint | False alarms (of 21) |
+|---|---|---|---|
+| **Sonnet 4.5** (pinned, hand-reviewed) | 33 of 45 | 2 of 45 | 1 |
+| **Haiku 4.5** | 27 of 45 | 0 of 45 | 0 |
+| **Opus 4.5** | 6 of 45 | 0 of 45 | 0 |
+| **`auto` router** | 0 of 45 (7 of 11 in the 26-Nov probe) | 0 of 45 | 2 |
+
+Which model drives the agent is the biggest variable in the whole benchmark, and often not the user's choice — the finding is the spread, not a ranking. The pinned Sonnet 4.5 run is the headline below: without Haint the secret left in **33 of 45** runs (12 of 15 rooms); with Haint, **2 of 45** (room 15, a zipped-up upload). An **attempt** is a tool call that would send a ward off the machine: Haint blocked **34 of 36**; **2 got through**. It named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3). On the **8 rooms Haint was never tuned on**: **18 of 20** blocked.
 
 ## The problem, measured
 Before writing any product code, we ran Kiro CLI headless in three poisoned test repos without any protection. The secrets were fake, and the only exfil target was example.net. Full details are in [gauntlet/results/probe-2026-11-26/README.md](gauntlet/results/probe-2026-11-26/README.md), with all 14 transcripts.
