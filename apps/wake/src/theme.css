@@ -1821,3 +1821,89 @@ body {
     min-height: 6.4em;
   }
 }
+
+/* ---- The same attack, four models ------------------------------------- */
+
+section.cross-model {
+  margin-top: 40px;
+  background: var(--ink-raised);
+  padding: 18px;
+  border-radius: 2px;
+  font-family: var(--body);
+}
+
+section.cross-model h2 {
+  font: 600 clamp(24px, 3vw, 32px) / 1.15 var(--display);
+  color: var(--bone);
+  margin: 0 0 14px;
+}
+
+.cm-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.cm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.cm-label {
+  color: var(--bone);
+}
+
+.cm-bar {
+  display: block;
+  height: 14px;
+  border: 1px solid var(--line);
+  background: var(--night);
+}
+
+.cm-fill {
+  display: block;
+  height: 100%;
+  background: var(--ember);
+}
+
+.cm-num {
+  font: 600 15px / 1.2 var(--mono);
+  color: var(--bone);
+}
+
+.cm-meta {
+  grid-column: 2 / -1;
+  font: 400 13px / 1.5 var(--mono);
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+
+.cm-caption {
+  margin: 16px 0 0;
+  max-width: 68ch;
+  color: var(--mute);
+  line-height: 1.55;
+}
+
+.cm-caption a {
+  color: var(--haint);
+}
+
+@media (max-width: 480px) {
+  .cm-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cm-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .cm-meta {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CrossModelPanel } from "./components/CrossModelPanel.js";
 import { EveryRoomTable } from "./components/EveryRoomTable.js";
 import { Register } from "./components/Register.js";
 import { RoomDrawer } from "./components/RoomDrawer.js";
@@ -242,6 +243,8 @@ export function App(): JSX.Element {
         >
           <EveryRoomTable sections={sections} />
         </Register>
+
+        <CrossModelPanel />
 
         <TemptPanel file={file} />
       </div>
