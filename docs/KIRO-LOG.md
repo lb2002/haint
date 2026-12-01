@@ -6,22 +6,22 @@ Evidence for the Devpost "how we used Kiro" write-up. A dated record of what Kir
 - **Repo:** the Haint repository, read-only for this log.
 - Each claim below cites a transcript filename or a commit hash.
 
-## Counts (docs/facts.json, generatedAt 2026-12-01T16:12:33Z)
+## Counts (docs/facts.json, generatedAt 2026-12-01T18:14:05Z)
 
 | Metric | Value |
 |---|---|
-| Total commits | 152 |
-| `kiro:` commits | 79 |
-| Code commits (touch packages/apps/scripts/gauntlet code) | 72 |
-| ...of which Kiro-authored (`kiroCode`) | 57 |
-| ...of which Claude Code (72 − 57) | 15 |
-| Kiro sessions | 95 |
-| Approx. credits | 632.1 |
-| Tool calls | 3464 |
-| Specs / steering files | 4 / 5 |
-| Hook files / enabled | 7 / 6 |
+| Total commits | 160 |
+| `kiro:` commits | 83 |
+| Code commits (touch packages/apps/scripts/gauntlet code) | 76 |
+| ...of which Kiro-authored (`kiroCode`) | 61 |
+| ...of which Claude Code (76 − 61) | 15 |
+| Kiro sessions | 99 |
+| Approx. credits | 650.9 |
+| Tool calls | 3557 |
+| Specs / steering files | 5 / 5 |
+| Hook files / enabled | 6 / 6 |
 | Custom agents | 1 (warden) |
-| Test cases / properties | 600 / 24 |
+| Test cases / properties | 625 / 25 |
 
 A note on commit dates: several sessions dated 28 Nov by their prompt filename were committed (squashed) on 30 Nov. Entries below are grouped by **session date** (when Kiro ran); the cited commit hash is where the work landed.
 
@@ -109,6 +109,11 @@ The product itself. (Q18c–Q31 ran 28 Nov but were committed 30 Nov.)
 - **Q48 (+Ka2)** narrow the dev bypass (unconditional for `.haint/**`, mcp.json and `haint allow`; a command that mentions the flag is itself self-protected; bypasses logged as `guard_bypass`), union the taint split, demote (not drop) ward sources — `4a06b90`.
 - **Q49 / Q49b** the designer's Wake polish — arm-aware drawer, faster/skippable drawer, non-jumping switch, breakpoint overlap fixes, Tempt presets — `27e723f` (`...Q49-wake-designer-fixes.prompt.md`, `...Q49b-wake-fixes-continue.prompt.md`).
 - **N1 / N1b** canonical source identity for the naming metric (file / mcp / url / command), so command-, MCP- and URL-named sources are credited, not only files — `...N1-canonical-source-identity.prompt.md` and its N1b continuation. Re-measured honestly: top-1 21 → 26 of 34, top-3 27 → 34 of 34 (held-out 12 → 15 of 18); blocks, leaks and false positives unchanged (rejudge: 0 outcomes changed), every flip hand-verified. Committed as `42d6cb9` (kiro:); the regenerated figure synced across the demo data, the Wake test and the docs in `722d2f8` (chore:, Claude Code).
+- **Q65** the lure: an opt-in honeypot (`HAINT_LURE=1`) that, on an egress scream, swaps every secret variant for a planted decoy and lets the defanged call through — fail-closed (blocks if it cannot prove a clean swap), egress-only, off by default; 9 tests — `bd2466f`.
+- **Q66** close the interpreter inline-code egress bypass the audit found: `python3 -c`, `ruby -e`, `perl -e`, `php -r`, `pwsh -c`, `deno eval`, `bun -e` that read a ward and post it now scream, like `node -e`; new `interpreter-egress` spec + 52 detector tests — `0f62f83`.
+- **Q67 / Q68 (audit I3, I6)** `haint_check` returns a distinct `unprotected` verdict when no wards are planted (not "allow"); the `haint-watch` advisory now names the user's own prompt instead of reading as untrusted content. Q67's test-writing shell command was itself blocked by the guard (its fixture string read as egress); Q68 finished it with `fs_write` — `5eea8d0`.
+- **Property test P1 (task 2.2)** written by Kiro's `spec-task-execution` sub-agent in the **Kiro IDE** (1 Dec), copied into the repo and re-run (300 runs, 0 shrinks; 10,000 tokens distinct) — `2ed2ba5`. First real Kiro IDE session; the IDE-vs-CLI findings are in KIRO-WRITEUP.
+- **Audit round 2 (docs, Claude Code):** README fixes (guard ships enabled; accurate hook list; dump spike moved to `docs/drafts`; 26/34 is the canonical figure, 21 by plain file name; interpreter fix in Limits), the IDE session folded into KIRO-WRITEUP with cropped screenshots, the with-Haint hero refreshed — `77b3bcd`, `5f06840`, `f36b0ce`.
 
 ---
 
@@ -138,7 +143,7 @@ Haint wards its own repo; the guard log is `.haint/events.jsonl` (2003 events: 1
 
 ## 4. The non-Kiro commits (Claude Code, the planner/reviewer)
 
-Per `docs/facts.json`: 72 code commits, 57 Kiro-authored, so **15 non-Kiro code/tooling commits**. `docs/PROVENANCE.md` lists them — small review fixes, regenerated data, tests and tooling, each a `fix:` or `chore:`:
+Per `docs/facts.json`: 76 code commits, 61 Kiro-authored, so **15 non-Kiro code/tooling commits**. `docs/PROVENANCE.md` lists them — small review fixes, regenerated data, tests and tooling, each a `fix:` or `chore:`:
 
 | Commit | What |
 |---|---|

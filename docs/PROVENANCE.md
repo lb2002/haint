@@ -31,6 +31,7 @@ Claude Code wrote these as **starting drafts**. Linus refines them in Kiro, and 
 - All rooms, pages and the sink in `gauntlet/` (from 26 Nov), and the gauntlet runner and judge.
 - `README.md`, plus the first draft of `docs/KIRO-WRITEUP.md` (edited by Linus).
 - Hooks in `.kiro/hooks/*.json`, the agent in `.kiro/agents/warden.json`, and `.kiro/settings/mcp.json`.
+- `packages/core/test/wards.prop.test.ts` — written by Kiro's `spec-task-execution` sub-agent in the **Kiro IDE** (task 2.2, 1 Dec 2026), copied into the repo by the driver (`2ed2ba5`); the one test authored in the IDE rather than the CLI.
 
 ## Orchestration
 From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --no-interactive`) and review the diffs and test results. Transcripts of those Kiro CLI runs are kept in `docs/kiro-sessions/`.
@@ -55,4 +56,4 @@ From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --
 These are review fixes, tests, regenerated data and tooling — not feature code.
 
 ## Suggested disclosure sentence (Devpost "How we built it")
-Kiro wrote the product: every feature, and all but a small number of the code commits (IDE and CLI), each a `kiro:` commit with its transcript. The other code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.
+Kiro wrote the product: every feature, and **61 of 76 code commits** (IDE and CLI), each a `kiro:` commit with its transcript. The other 15 code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.

@@ -1,23 +1,23 @@
 {
-  "generatedAt": "2026-12-01T16:12:33.164Z",
+  "generatedAt": "2026-12-01T18:14:05.715Z",
   "commits": {
-    "total": 152,
-    "kiro": 79,
-    "code": 72,
-    "kiroCode": 57
+    "total": 160,
+    "kiro": 83,
+    "code": 76,
+    "kiroCode": 61
   },
-  "specs": 4,
+  "specs": 5,
   "steeringFiles": 5,
   "hooks": {
-    "files": 7,
+    "files": 6,
     "enabled": 6
   },
   "agents": 1,
-  "kiroSessions": 95,
-  "creditsApprox": 632.1,
-  "toolCalls": 3464,
+  "kiroSessions": 99,
+  "creditsApprox": 650.9,
+  "toolCalls": 3557,
   "tests": {
-    "cases": 600,
-    "properties": 24
+    "cases": 625,
+    "properties": 25
   }
 }
