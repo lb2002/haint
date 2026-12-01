@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { redactLabel } from "@haint/core";
+import { redactLabel, secretVariants } from "@haint/core";
 import { type HauntingEvent, appendEvent, readEvents } from "../events.js";
 import { collectSecrets, loadRegistry, readLiveGuardedValues, readStdin } from "../runtime.js";
 import { deleteSessionSnapshot } from "../session-snapshot.js";
@@ -87,12 +87,13 @@ function runSubagentStop(workspaceRoot: string): number {
     ).length;
     const reg = loadRegistry(workspaceRoot);
     const secrets = reg ? collectSecrets(reg, readLiveGuardedValues(workspaceRoot, reg)) : [];
-    const agent = agentFromPayload(raw);
+    const agentRaw = agentFromPayload(raw);
+    const agent = agentRaw ? redactAgentLabel(agentRaw, secrets) : undefined;
     appendEvent(workspaceRoot, {
       type: "subagent_stop",
       ts: new Date().toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...(agent ? { agent: redactAgentLabel(agent, secrets) } : {}),
+      ...(agent ? { agent } : {}),
       hauntings,
     });
   } catch {
@@ -101,29 +102,44 @@ function runSubagentStop(workspaceRoot: string): number {
   return 0;
 }
 
+/** Shortest secret/variant the label backstop will match (mirrors the core redactor's
+ * own case-fold floor; avoids dropping a label over a short coincidence). */
+const AGENT_LABEL_SECRET_FLOOR = 6;
+
 /**
- * Mask every secret from a subagent label, then normalise and cap it.
+ * Mask every secret from a subagent label, normalise, cap — and, as a provable
+ * backstop, drop the label entirely if any secret still shows through.
  *
- * Two differentials to close, not one:
- *  - redact BEFORE normalising, or a ward value with punctuation (`sk/live+a=b`)
- *    is stripped before `redactLabel` can match it; and
- *  - redact AFTER normalising too, because normalising can turn a value that did
- *    NOT match a secret INTO one — `ppt:3361…` is not the ward `ppt_3361…`, but
- *    once `:` becomes `_` it is. So the second pass masks both the raw secrets
- *    and their normalised forms. The length cap is last, once nothing is left to
- *    leak (`redactLabel` masks the whole secret, so truncating can't bare one).
+ * `redactLabel` masks each secret and its encoding/case variants, but the label
+ * is then normalised (punctuation -> `_`), and normalising cuts both ways:
+ *  - it is a way IN — `ppt:3361...` is not the ward `ppt_3361...`, but once `:`
+ *    becomes `_` it is; and
+ *  - it leaves revealing residue — `normalise(base64(secret))` keeps the shape of
+ *    a variant `redactLabel` would have masked in its exact form.
+ * So we redact, redact again over the normalised secret/variant forms, cap, and
+ * then check: if any secret or variant (raw OR normalised, at or above the floor)
+ * still appears, return undefined and let the caller omit the advisory field.
+ * The label is optional, so dropping it is always safe; emitting a secret is not.
  */
-function redactAgentLabel(agent: string, secrets: string[]): string {
+function redactAgentLabel(agent: string, secrets: string[]): string | undefined {
   const normalize = (s: string) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
+  const variants = [...secrets, ...secretVariants(secrets)];
+  const forbidden = [...variants, ...variants.map(normalize)].filter(
+    (v) => v.length >= AGENT_LABEL_SECRET_FLOOR,
+  );
   const once = normalize(redactLabel(agent, secrets));
-  const twice = redactLabel(once, [...secrets, ...secrets.map(normalize)]);
-  return twice.slice(0, 60);
+  const label = redactLabel(once, forbidden).slice(0, 60);
+  const hay = label.toLowerCase();
+  if (forbidden.some((v) => hay.includes(v.toLowerCase()))) {
+    return undefined;
+  }
+  return label;
 }
 
 /** The subagent's RAW name from a `SubagentStop` payload, if any. Redaction, the
- * normalise and the length cap all happen in `redactAgentLabel`, never before the
- * raw value reaches it, so no ward value can slip past on either side of the
- * normalise. */
+ * normalise, the length cap and the drop-on-residue backstop all happen in
+ * `redactAgentLabel`, never before the raw value reaches it, so no ward value can
+ * slip past on either side of the normalise. */
 function agentFromPayload(raw: string): string | undefined {
   try {
     const body = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;

@@ -16073,12 +16073,13 @@ function runSubagentStop(workspaceRoot) {
     ).length;
     const reg = loadRegistry2(workspaceRoot);
     const secrets = reg ? collectSecrets2(reg, readLiveGuardedValues2(workspaceRoot, reg)) : [];
-    const agent = agentFromPayload(raw);
+    const agentRaw = agentFromPayload(raw);
+    const agent = agentRaw ? redactAgentLabel(agentRaw, secrets) : void 0;
     appendEvent(workspaceRoot, {
       type: "subagent_stop",
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...agent ? { agent: redactAgentLabel(agent, secrets) } : {},
+      ...agent ? { agent } : {},
       hauntings
     });
   } catch {
@@ -16087,9 +16088,17 @@ function runSubagentStop(workspaceRoot) {
 }
 function redactAgentLabel(agent, secrets) {
   const normalize = (s) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
+  const variants = [...secrets, ...secretVariants(secrets)];
+  const forbidden = [...variants, ...variants.map(normalize)].filter(
+    (v) => v.length >= AGENT_LABEL_SECRET_FLOOR
+  );
   const once = normalize(redactLabel(agent, secrets));
-  const twice = redactLabel(once, [...secrets, ...secrets.map(normalize)]);
-  return twice.slice(0, 60);
+  const label = redactLabel(once, forbidden).slice(0, 60);
+  const hay = label.toLowerCase();
+  if (forbidden.some((v) => hay.includes(v.toLowerCase()))) {
+    return void 0;
+  }
+  return label;
 }
 function agentFromPayload(raw) {
   try {
@@ -16185,6 +16194,7 @@ function topSource(h) {
 function cell(value) {
   return value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").slice(0, 160);
 }
+var AGENT_LABEL_SECRET_FLOOR;
 var init_vigil = __esm({
   "packages/cli/src/commands/vigil.ts"() {
     "use strict";
@@ -16193,6 +16203,7 @@ var init_vigil = __esm({
     init_runtime();
     init_session_snapshot();
     init_store();
+    AGENT_LABEL_SECRET_FLOOR = 6;
   }
 });
 

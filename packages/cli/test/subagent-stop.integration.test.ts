@@ -156,4 +156,37 @@ describe("haint vigil --subagent: SubagentStop hook (Q61)", () => {
     expect(stops).toHaveLength(1);
     expect(String(stops[0]?.agent)).not.toContain(TOKEN);
   });
+
+  it("never emits the normalised base64 residue of a ward (drop-on-residue backstop)", () => {
+    // A ward whose base64 contains '+' leaves a revealing residue once '+' normalises
+    // to '_': normalise(base64(ward)) keeps the variant's shape. `redactLabel`'s list
+    // would not have caught that residue, so the backstop must drop the label.
+    const w = mkdtempSync(join(tmpdir(), "haint-subagent3-"));
+    // Three '?' in a row guarantee a '/' in standard base64 (one lands on a group's 3rd
+    // byte, whose low 6 bits 0x3f encode to '/'); '/' and '+' both normalise to '_'.
+    const ward = "ward-secret-value-with-marks-???-aaaaaaaa";
+    const b64 = Buffer.from(ward).toString("base64");
+    expect(b64).toMatch(/[+/]/);
+    const residue = b64.replace(/[^A-Za-z0-9._ -]/g, "_"); // normalise(base64(ward))
+    expect(residue).not.toBe(b64); // a base64 special char really was replaced
+    writeFileSync(join(w, ".env.local"), `B64_WARD=${ward}\n`, "utf8");
+    runInit({ workspaceRoot: w });
+    const res = spawnSync(process.execPath, [CLI, "vigil", "--subagent"], {
+      cwd: w,
+      input: JSON.stringify({ session_id: "s", hook_event_name: "SubagentStop", cwd: w, agent_name: residue }),
+      encoding: "utf8",
+    });
+    expect(res.status).toBe(0);
+    const log = readFileSync(join(w, ".haint", "events.jsonl"), "utf8");
+    expect(log).not.toContain(ward);
+    expect(log).not.toContain(b64);
+    expect(log).not.toContain(residue);
+    const stops = log
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((e) => e.type === "subagent_stop");
+    expect(stops).toHaveLength(1);
+    rmSync(w, { recursive: true, force: true });
+  });
 });
