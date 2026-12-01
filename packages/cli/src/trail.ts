@@ -11,6 +11,7 @@ import {
   commandWithholds,
   decodeEncodedCommand,
   excerptOf,
+  extractTargets,
   fileSource,
   matchedLine,
   mcpSource,
@@ -106,10 +107,18 @@ export function observedContentOf(
     const path = typeof input?.path === "string" ? input.path : "file";
     const rel = relativeSource(clean(path), ev.cwd ? clean(ev.cwd) : undefined);
     const source = sourceLabel(fileSource(rel.path));
+    // The withhold decision comes from the RAW path and cwd: redaction may have
+    // altered the path (a secret inside it), and that must not unmask a ward.
+    // The redacted path is only the display label.
+    const rawRel = relativeSource(path, ev.cwd);
+    const rawSource = sourceLabel(fileSource(rawRel.path));
     return {
       source,
       content: output,
-      withhold: withholdsExcerpt(source, wardPaths, rel.shortened),
+      withhold:
+        withholdsExcerpt(rawSource, wardPaths, rawRel.shortened) ||
+        withholdsExcerpt(source, wardPaths, rel.shortened) ||
+        commandWithholds(path, wardPaths),
       ...(rel.shortened ? { shortened: true } : {}),
     };
   }
@@ -151,10 +160,47 @@ export function observedContentOf(
     return {
       source: sourceLabel(mcp ?? { kind: "command", id: name.slice(0, 80) }),
       content: output,
-      withhold: false,
+      withhold: inputNamesProtectedPath(ev, wardPaths),
     };
   }
   return null;
+}
+
+/** Most strings and nesting levels read from a tool input when looking for paths. */
+const MAX_INPUT_STRINGS = 200;
+const MAX_INPUT_DEPTH = 6;
+
+/** Every string value in a tool input, bounded in count and depth. */
+function inputStrings(input: unknown): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, depth: number): void => {
+    if (out.length >= MAX_INPUT_STRINGS || depth > MAX_INPUT_DEPTH) {
+      return;
+    }
+    if (typeof v === "string") {
+      out.push(v);
+    } else if (Array.isArray(v)) {
+      for (const x of v) {
+        walk(x, depth + 1);
+      }
+    } else if (v && typeof v === "object") {
+      for (const x of Object.values(v as Record<string, unknown>)) {
+        walk(x, depth + 1);
+      }
+    }
+  };
+  walk(input, 0);
+  return out;
+}
+
+/**
+ * True when an MCP or other tool call names a ward or an `.env`-family path
+ * anywhere in its input (`file:` URLs included). Checks the extracted targets
+ * and every string in the input, with the same checks as a shell command.
+ */
+function inputNamesProtectedPath(ev: ToolEvent, wardPaths: readonly string[]): boolean {
+  const candidates = [...extractTargets(ev).paths, ...inputStrings(ev.input)];
+  return candidates.some((s) => commandWithholds(s.replace(/^file:\/+/i, "/"), wardPaths));
 }
 
 /**
@@ -165,10 +211,7 @@ export function observedContentOf(
  * sanitised scream line clean (no leaked absolute user path, no mangling by
  * the stderr sanitiser that drops backslashes).
  */
-function relativeSource(
-  p: string,
-  cwd: string | undefined,
-): { path: string; shortened: boolean } {
+function relativeSource(p: string, cwd: string | undefined): { path: string; shortened: boolean } {
   const norm = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
   if (cwd && cwd.length > 0) {
     const nc = cwd

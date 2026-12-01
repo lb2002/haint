@@ -365,7 +365,8 @@ export function mcpSource(name: string): SourceIdentity | null {
 const URL_IN_TEXT_RE = /\bhttps?:\/\/[^\s"'`)<>]+/i;
 
 /** The commands that fetch a URL, so a command carrying one is named by the URL. */
-const FETCH_COMMAND_RE = /^(?:curl(?:\.exe)?|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
+const FETCH_COMMAND_RE =
+  /^(?:curl(?:\.exe)?|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
 
 /**
  * A URL source: `host + path`, lower-case host, no scheme, userinfo, port, query,
@@ -430,10 +431,7 @@ function commandArgs(command: string): { verb: string; args: string[] } | null {
  * registered ward or an `.env`-family file, else the first argument. Anything
  * after the first `|`, `;` or `&` is ignored. `wardPaths` are the registry paths.
  */
-export function commandSource(
-  command: string,
-  wardPaths: readonly string[] = [],
-): SourceIdentity {
+export function commandSource(command: string, wardPaths: readonly string[] = []): SourceIdentity {
   const parsed = commandArgs(command);
   if (!parsed) {
     return { kind: "command", id: "execute_pwsh" };
@@ -602,7 +600,9 @@ export function redactLabel(text: string, secrets: Iterable<string>): string {
     .filter((v) => v.length >= MIN_CASE_FOLD_VARIANT)
     .sort((a, b) => b.length - a.length);
   for (const v of variants) {
-    out = out.replace(new RegExp(escapeRegExp(v), "gi"), mask(v));
+    // A replacer function: a string replacement would expand `$&`, `$1`, `` $` `` in the mask.
+    const masked = mask(v);
+    out = out.replace(new RegExp(escapeRegExp(v), "gi"), () => masked);
   }
   return out;
 }
@@ -657,11 +657,73 @@ function tokenWithholds(raw: string, wardPaths: readonly string[]): boolean {
   return wards.some((w) => n === w || n.endsWith(`/${w}`) || w.endsWith(`/${n}`));
 }
 
+/** Method calls that open a file whose path is built at run time: the target is uncertain. */
+const FILE_CALL_RE =
+  /\b(?:readalltext|readalllines|readallbytes|readlines|opentext|openread|openwrite|readfile(?:sync)?|read_text|read_bytes|fopen|file_get_contents)\s*\(|(?:^|[^\w.])open\s*\(/i;
+
+/** Verbs that read or copy a file named by their argument. */
+const READ_VERB_RE =
+  /^(?:get-content|gc|cat|type|more|less|head|tail|cp|copy|copy-item|cpi|mv|move|move-item|select-string|sls|import-csv|ipcsv|open|start|invoke-item|ii|bat|xxd|od|base64|certutil|findstr|grep|rg|strings|sed|awk|source|\.)$/i;
+
+/**
+ * True when a token's path cannot be read from the text: a `[...]` or `{...}`
+ * glob, or a `$var` path argument (a path with a variable in it, or any
+ * argument of a read verb).
+ */
+function tokenIsUncertainPath(token: string, stmt: string): boolean {
+  if (/\s/.test(token)) {
+    return false;
+  }
+  if (/[[{]/.test(token) && /[\]}]/.test(token) && /[./\\]/.test(token)) {
+    return true;
+  }
+  if (/\$[\w{:]/.test(token)) {
+    if (/[/\\]/.test(token)) {
+      return true;
+    }
+    const words = stmt.split(/\s+/).map((t) => t.replace(/^["'&]+|["']+$/g, ""));
+    return words.some((t) => READ_VERB_RE.test(t));
+  }
+  return false;
+}
+
+/** Characters that may sit directly before or after a file name in a command. */
+const NAME_BOUNDARY = `[\\s"'(:<>={},;|&)\\]/]`;
+
+/**
+ * True when the command text mentions an `.env`-family name or a registered
+ * ward (full path or basename) anywhere, as a substring with a boundary on each
+ * side. Checked on the text as written and with quotes removed (`.e'n'v`).
+ */
+function mentionsProtectedName(command: string, wardPaths: readonly string[]): boolean {
+  const flat = command.replace(/\\/g, "/").toLowerCase();
+  const views = [flat, flat.replace(/["']/g, "")];
+  const names = new Set<string>();
+  for (const w of wardPaths) {
+    const n = normalizePath(w).replace(/^\.\//, "").toLowerCase();
+    if (n !== "") {
+      names.add(n);
+      const base = n.split("/").pop();
+      if (base) {
+        names.add(base);
+      }
+    }
+  }
+  const envRe = new RegExp(`(?:^|${NAME_BOUNDARY})\\.env(?=$|\\.|${NAME_BOUNDARY})`);
+  const nameRes = [...names].map(
+    (n) => new RegExp(`(?:^|${NAME_BOUNDARY})${escapeRegExp(n)}(?=$|\\.|${NAME_BOUNDARY})`),
+  );
+  return views.some((v) => envRe.test(v) || nameRes.some((re) => re.test(v)));
+}
+
 function commandWithholdsAt(command: string, wardPaths: readonly string[], depth: number): boolean {
   if (command.length > WITHHOLD_MAX_COMMAND || depth > WITHHOLD_MAX_DEPTH) {
     return true;
   }
-  if (UNCERTAIN_COMMAND_RE.test(command)) {
+  if (UNCERTAIN_COMMAND_RE.test(command) || FILE_CALL_RE.test(command)) {
+    return true;
+  }
+  if (mentionsProtectedName(command, wardPaths)) {
     return true;
   }
   for (const stmt of splitStatements(command)) {
@@ -670,8 +732,15 @@ function commandWithholdsAt(command: string, wardPaths: readonly string[], depth
       return true;
     }
     for (const token of tokens) {
-      const candidates = [token, ...token.split(","), ...(token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : [])];
+      const candidates = [
+        token,
+        ...token.split(","),
+        ...(token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : []),
+      ];
       if (candidates.some((c) => tokenWithholds(c, wardPaths))) {
+        return true;
+      }
+      if (tokenIsUncertainPath(token, stmt)) {
         return true;
       }
       // A quoted string with a space may be a command of its own (`pwsh -c "gc .env"`).

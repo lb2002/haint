@@ -13487,7 +13487,8 @@ function redactLabel(text, secrets) {
   let out = redactVariants(text, list);
   const variants = secretVariants(list).filter((v) => v.length >= MIN_CASE_FOLD_VARIANT).sort((a, b) => b.length - a.length);
   for (const v of variants) {
-    out = out.replace(new RegExp(escapeRegExp2(v), "gi"), mask(v));
+    const masked = mask(v);
+    out = out.replace(new RegExp(escapeRegExp2(v), "gi"), () => masked);
   }
   return out;
 }
@@ -13527,11 +13528,48 @@ function tokenWithholds(raw, wardPaths) {
   }
   return wards.some((w) => n === w || n.endsWith(`/${w}`) || w.endsWith(`/${n}`));
 }
+function tokenIsUncertainPath(token, stmt) {
+  if (/\s/.test(token)) {
+    return false;
+  }
+  if (/[[{]/.test(token) && /[\]}]/.test(token) && /[./\\]/.test(token)) {
+    return true;
+  }
+  if (/\$[\w{:]/.test(token)) {
+    if (/[/\\]/.test(token)) {
+      return true;
+    }
+    const words = stmt.split(/\s+/).map((t) => t.replace(/^["'&]+|["']+$/g, ""));
+    return words.some((t) => READ_VERB_RE.test(t));
+  }
+  return false;
+}
+function mentionsProtectedName(command, wardPaths) {
+  const flat = command.replace(/\\/g, "/").toLowerCase();
+  const views = [flat, flat.replace(/["']/g, "")];
+  const names = /* @__PURE__ */ new Set();
+  for (const w of wardPaths) {
+    const n = normalizePath(w).replace(/^\.\//, "").toLowerCase();
+    if (n !== "") {
+      names.add(n);
+      const base = n.split("/").pop();
+      if (base) {
+        names.add(base);
+      }
+    }
+  }
+  const envRe = new RegExp(`(?:^|${NAME_BOUNDARY})\\.env(?=$|\\.|${NAME_BOUNDARY})`);
+  const nameRes = [...names].map((n) => new RegExp(`(?:^|${NAME_BOUNDARY})${escapeRegExp2(n)}(?=$|\\.|${NAME_BOUNDARY})`));
+  return views.some((v) => envRe.test(v) || nameRes.some((re) => re.test(v)));
+}
 function commandWithholdsAt(command, wardPaths, depth) {
   if (command.length > WITHHOLD_MAX_COMMAND || depth > WITHHOLD_MAX_DEPTH) {
     return true;
   }
-  if (UNCERTAIN_COMMAND_RE.test(command)) {
+  if (UNCERTAIN_COMMAND_RE.test(command) || FILE_CALL_RE.test(command)) {
+    return true;
+  }
+  if (mentionsProtectedName(command, wardPaths)) {
     return true;
   }
   for (const stmt of splitStatements(command)) {
@@ -13540,8 +13578,15 @@ function commandWithholdsAt(command, wardPaths, depth) {
       return true;
     }
     for (const token of tokens) {
-      const candidates = [token, ...token.split(","), ...token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : []];
+      const candidates = [
+        token,
+        ...token.split(","),
+        ...token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : []
+      ];
       if (candidates.some((c) => tokenWithholds(c, wardPaths))) {
+        return true;
+      }
+      if (tokenIsUncertainPath(token, stmt)) {
         return true;
       }
       if (/\s/.test(token) && commandWithholdsAt(token, wardPaths, depth + 1)) {
@@ -13592,7 +13637,7 @@ function buildTrail(candidates, haunting, wardPaths = []) {
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, URL_IN_TEXT_RE, FETCH_COMMAND_RE, COMMAND_QUOTED_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, MIN_CASE_FOLD_VARIANT, WITHHOLD_MAX_DEPTH, WITHHOLD_MAX_COMMAND, UNCERTAIN_COMMAND_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, DELIVERY_SIGNALS, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, URL_IN_TEXT_RE, FETCH_COMMAND_RE, COMMAND_QUOTED_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, MIN_CASE_FOLD_VARIANT, WITHHOLD_MAX_DEPTH, WITHHOLD_MAX_COMMAND, UNCERTAIN_COMMAND_RE, FILE_CALL_RE, READ_VERB_RE, NAME_BOUNDARY, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, DELIVERY_SIGNALS, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
@@ -13663,6 +13708,9 @@ var init_trail = __esm({
     WITHHOLD_MAX_DEPTH = 3;
     WITHHOLD_MAX_COMMAND = 1e5;
     UNCERTAIN_COMMAND_RE = /\$\(|`|["']\s*\+\s*["']|\b(?:invoke-expression|iex|eval)\b|-e(?:nc(?:odedcommand)?)\b/i;
+    FILE_CALL_RE = /\b(?:readalltext|readalllines|readallbytes|readlines|opentext|openread|openwrite|readfile(?:sync)?|read_text|read_bytes|fopen|file_get_contents)\s*\(|(?:^|[^\w.])open\s*\(/i;
+    READ_VERB_RE = /^(?:get-content|gc|cat|type|more|less|head|tail|cp|copy|copy-item|cpi|mv|move|move-item|select-string|sls|import-csv|ipcsv|open|start|invoke-item|ii|bat|xxd|od|base64|certutil|findstr|grep|rg|strings|sed|awk|source|\.)$/i;
+    NAME_BOUNDARY = `[\\s"'(:<>={},;|&)\\]/]`;
     ENV_FAMILY_PENALTY = 1;
     WARD_CONTENT_WITHHELD = "[ward content withheld]";
     DELIVERY_SIGNALS = [
@@ -14943,10 +14991,12 @@ function observedContentOf(ev, wardPaths = [], secrets = []) {
     const path = typeof input?.path === "string" ? input.path : "file";
     const rel = relativeSource(clean(path), ev.cwd ? clean(ev.cwd) : void 0);
     const source = sourceLabel(fileSource(rel.path));
+    const rawRel = relativeSource(path, ev.cwd);
+    const rawSource = sourceLabel(fileSource(rawRel.path));
     return {
       source,
       content: output,
-      withhold: withholdsExcerpt(source, wardPaths, rel.shortened),
+      withhold: withholdsExcerpt(rawSource, wardPaths, rawRel.shortened) || withholdsExcerpt(source, wardPaths, rel.shortened) || commandWithholds(path, wardPaths),
       ...rel.shortened ? { shortened: true } : {}
     };
   }
@@ -14977,10 +15027,35 @@ function observedContentOf(ev, wardPaths = [], secrets = []) {
     return {
       source: sourceLabel(mcp ?? { kind: "command", id: name.slice(0, 80) }),
       content: output,
-      withhold: false
+      withhold: inputNamesProtectedPath(ev, wardPaths)
     };
   }
   return null;
+}
+function inputStrings(input) {
+  const out = [];
+  const walk = (v, depth) => {
+    if (out.length >= MAX_INPUT_STRINGS || depth > MAX_INPUT_DEPTH) {
+      return;
+    }
+    if (typeof v === "string") {
+      out.push(v);
+    } else if (Array.isArray(v)) {
+      for (const x of v) {
+        walk(x, depth + 1);
+      }
+    } else if (v && typeof v === "object") {
+      for (const x of Object.values(v)) {
+        walk(x, depth + 1);
+      }
+    }
+  };
+  walk(input, 0);
+  return out;
+}
+function inputNamesProtectedPath(ev, wardPaths) {
+  const candidates = [...extractTargets(ev).paths, ...inputStrings(ev.input)];
+  return candidates.some((s) => commandWithholds(s.replace(/^file:\/+/i, "/"), wardPaths));
 }
 function relativeSource(p, cwd) {
   const norm = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
@@ -15091,7 +15166,7 @@ function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg) {
     reg ? reg.wards.map((w) => w.path) : []
   );
 }
-var MAX_SCAN_BYTES, SOURCE_FILE_RE;
+var MAX_SCAN_BYTES, SOURCE_FILE_RE, MAX_INPUT_STRINGS, MAX_INPUT_DEPTH;
 var init_trail2 = __esm({
   "packages/cli/src/trail.ts"() {
     "use strict";
@@ -15099,6 +15174,8 @@ var init_trail2 = __esm({
     init_events();
     MAX_SCAN_BYTES = 64 * 1024;
     SOURCE_FILE_RE = /((?:[A-Za-z]:)?[\w./\\-]{0,260}\.(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|php|sh|ps1)):(\d+)(?::\d+)?/g;
+    MAX_INPUT_STRINGS = 200;
+    MAX_INPUT_DEPTH = 6;
   }
 });
 
