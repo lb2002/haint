@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Registry } from "@haint/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runInit } from "../src/commands/init.js";
+import { redactAgentLabel } from "../src/commands/vigil.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, "..", "dist", "haint.js");
@@ -188,5 +189,20 @@ describe("haint vigil --subagent: SubagentStop hook (Q61)", () => {
       .filter((e) => e.type === "subagent_stop");
     expect(stops).toHaveLength(1);
     rmSync(w, { recursive: true, force: true });
+  });
+});
+
+describe("redactAgentLabel (pure): masks a secret of any length", () => {
+  it("masks a sub-floor guarded value that only appears after normalisation", () => {
+    // 5 chars, below the drop-check floor. The masking list must carry NO floor, or this
+    // normalised residue slips through. (Haint never registers a ward this short — wards
+    // require >= 12 chars — so this is a defensive unit check, not a reachable path.)
+    const secret = "a:b:c";
+    const out = redactAgentLabel("a_b_c", [secret]); // normalise(agent) === normalise(secret)
+    expect(out ?? "").not.toContain("a_b_c");
+  });
+
+  it("returns a plain name untouched when no secret is near it", () => {
+    expect(redactAgentLabel("warden", ["ppt_3361ac9778bc57140fab4556ac2778"])).toBe("warden");
   });
 });

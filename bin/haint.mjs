@@ -16089,13 +16089,11 @@ function runSubagentStop(workspaceRoot) {
 function redactAgentLabel(agent, secrets) {
   const normalize = (s) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
   const variants = [...secrets, ...secretVariants(secrets)];
-  const forbidden = [...variants, ...variants.map(normalize)].filter(
-    (v) => v.length >= AGENT_LABEL_SECRET_FLOOR
-  );
+  const all = [...variants, ...variants.map(normalize)];
   const once = normalize(redactLabel(agent, secrets));
-  const label = redactLabel(once, forbidden).slice(0, 60);
+  const label = redactLabel(once, all).slice(0, 60);
   const hay = label.toLowerCase();
-  if (forbidden.some((v) => hay.includes(v.toLowerCase()))) {
+  if (all.some((v) => v.length >= AGENT_LABEL_SECRET_FLOOR && hay.includes(v.toLowerCase()))) {
     return void 0;
   }
   return label;

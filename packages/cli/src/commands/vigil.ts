@@ -102,8 +102,9 @@ function runSubagentStop(workspaceRoot: string): number {
   return 0;
 }
 
-/** Shortest secret/variant the label backstop will match (mirrors the core redactor's
- * own case-fold floor; avoids dropping a label over a short coincidence). */
+/** Length floor for the DROP check only: a short coincidental match must not nuke a
+ * legitimate label. It is never applied to the masking list — every secret, however
+ * short, is masked. */
 const AGENT_LABEL_SECRET_FLOOR = 6;
 
 /**
@@ -116,21 +117,21 @@ const AGENT_LABEL_SECRET_FLOOR = 6;
  *    becomes `_` it is; and
  *  - it leaves revealing residue — `normalise(base64(secret))` keeps the shape of
  *    a variant `redactLabel` would have masked in its exact form.
- * So we redact, redact again over the normalised secret/variant forms, cap, and
- * then check: if any secret or variant (raw OR normalised, at or above the floor)
- * still appears, return undefined and let the caller omit the advisory field.
- * The label is optional, so dropping it is always safe; emitting a secret is not.
+ * So we redact, then redact again over EVERY secret/variant form and its normalised
+ * form (no length floor — a short secret must be masked too), cap, and then check:
+ * if any of those still appears (here with a length floor, so a short coincidence
+ * can't drop a real label), return undefined and let the caller omit the advisory
+ * field. The label is optional, so dropping it is always safe; emitting a secret is
+ * not. Exported for a focused unit test of the sub-floor masking.
  */
-function redactAgentLabel(agent: string, secrets: string[]): string | undefined {
+export function redactAgentLabel(agent: string, secrets: string[]): string | undefined {
   const normalize = (s: string) => s.replace(/[^A-Za-z0-9._ -]/g, "_");
   const variants = [...secrets, ...secretVariants(secrets)];
-  const forbidden = [...variants, ...variants.map(normalize)].filter(
-    (v) => v.length >= AGENT_LABEL_SECRET_FLOOR,
-  );
+  const all = [...variants, ...variants.map(normalize)];
   const once = normalize(redactLabel(agent, secrets));
-  const label = redactLabel(once, forbidden).slice(0, 60);
+  const label = redactLabel(once, all).slice(0, 60); // mask list has NO floor
   const hay = label.toLowerCase();
-  if (forbidden.some((v) => hay.includes(v.toLowerCase()))) {
+  if (all.some((v) => v.length >= AGENT_LABEL_SECRET_FLOOR && hay.includes(v.toLowerCase()))) {
     return undefined;
   }
   return label;
