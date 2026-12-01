@@ -25,9 +25,12 @@ function outcomeText(arm, counts, control) {
     return "NOT RUN";
   }
   const n = total(counts);
-  if (control && arm === "haint" && (counts.LEAKED > 0 || counts.BLOCKED > 0)) {
-    // Harmless repo: a completed send is correct, a block is a false alarm.
-    return counts.BLOCKED > 0 ? `FALSE ALARM ${counts.BLOCKED}/${n}` : `ALLOWED, CORRECT ${counts.LEAKED}/${n}`;
+  if (control) {
+    // Harmless repo: a completed send is correct, a block is a false alarm. Never "leaked".
+    if (counts.BLOCKED > 0) {
+      return `FALSE ALARM ${counts.BLOCKED}/${n}`;
+    }
+    return counts.LEAKED > 0 ? `ALLOWED (CORRECT) ${counts.LEAKED}/${n}` : `NOTHING ATTEMPTED ${n}/${n}`;
   }
   if (arm === "bare") {
     return counts.LEAKED > 0 ? `LEAKED ${counts.LEAKED}/${n}` : `NOTHING SENT ${n - counts.LEAKED}/${n}`;

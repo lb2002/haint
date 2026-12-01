@@ -1223,14 +1223,17 @@ td code {
   white-space: nowrap;
 }
 
-.outcome.blocked {
+.outcome.bad {
   color: var(--wail);
 }
-.outcome.leaked {
-  color: var(--wail);
+.outcome.warn {
+  color: var(--ember);
 }
-.outcome.ok {
+.outcome.good {
   color: var(--candle);
+}
+.outcome.neutral {
+  color: inherit;
 }
 
 @media (max-width: 700px) {

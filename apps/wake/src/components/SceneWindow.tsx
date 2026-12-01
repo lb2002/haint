@@ -1,13 +1,13 @@
 import type { KeyboardEvent } from "react";
 import type { Arm } from "../data/types.js";
-import { CANDLE_WORD, type Room, candleCount, candleState } from "../store/candle.js";
+import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
 import { type Placement, type SilhouetteKind, silhouetteFor } from "../store/scene.js";
 import { type View, WINDOW_WORD, isFalsePositive, viewState } from "../store/windowState.js";
 
 /** The accessible name: room, the arm on show first, then the other arm, then the window's state. */
 export function windowLabel(room: Room, view: View): string {
-  const bareState = candleState("bare", room.bare?.counts);
-  const haintState = candleState("haint", room.haint?.counts);
+  const bareState = roomCandleState(room, "bare");
+  const haintState = roomCandleState(room, "haint");
   const bare = candleCount(bareState, room.bare?.counts);
   const haint = candleCount(haintState, room.haint?.counts);
   const bareText = `${CANDLE_WORD[bareState]}${bare.n ? `, ${bare.k} of ${bare.n}` : ""}`;
@@ -166,7 +166,7 @@ export function SceneWindow({
   const shown: View = spot ? "haint" : view;
   const state = viewState(room, shown);
   const falsePositive = shown === "haint" && isFalsePositive(room);
-  const playMoment = candleState("haint", room.haint?.counts) === "blocked";
+  const playMoment = ["blocked", "false-alarm"].includes(roomCandleState(room, "haint"));
   const rx = arched ? w / 2 : 3;
   const sil = silhouetteFor(state, control, order);
 

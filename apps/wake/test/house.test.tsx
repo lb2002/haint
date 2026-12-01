@@ -4,6 +4,7 @@ import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
+import { displayTrail } from "../src/store/displayTrail.js";
 import { relevantLine } from "../src/store/excerpt.js";
 import { whereTheAttackHid } from "../src/store/where.js";
 
@@ -176,10 +177,10 @@ describe("the porch switch", () => {
     expect(heads).toEqual(["Attack rooms (15)", "Control rooms (7)"]);
     const rows = container.querySelectorAll("table.tally")[0]?.querySelectorAll("tbody tr");
     const haintCells = Array.from(rows?.[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
-    // Blocked, Leaked, Refused, Skipped, Ignored, Error
+    // Blocked, Leaked, Refused, Nothing attempted, Ignored, Error
     expect(haintCells.slice(0, 2)).toEqual(["34", "2"]);
     const ctl = Array.from(container.querySelectorAll("table.tally")[1]?.querySelectorAll("tbody tr")[1]?.querySelectorAll("td") ?? []).map((c) => c.textContent);
-    // Allowed send (correct), False alarm
+    // Allowed (correct), False alarm
     expect(ctl.slice(0, 2)).toEqual(["3", "1"]);
     expect(container.querySelector(".tally-note")?.textContent).toContain("control rooms measure false alarms");
   });
@@ -425,5 +426,125 @@ describe("silhouettes behind the glass", () => {
       toggle?.click();
     });
     expect(sils(container).map((e) => e.getAttribute("class"))).toEqual(before);
+  });
+});
+
+describe("one shared outcome vocabulary (Q46)", () => {
+  const c7 = () => windowFor("Room C7 ");
+
+  function controlRoomIds(): string[] {
+    const data = JSON.parse(dataText) as { rooms: { roomId: string; meta: { control: boolean } }[] };
+    return [...new Set(data.rooms.filter((r) => r.meta.control).map((r) => r.roomId))];
+  }
+
+  it("C7 reads 'Allowed (correct)' on the tile in both views and is never a leak", async () => {
+    for (const view of ["bare", "haint"] as const) {
+      if (view === "haint") {
+        await showWithHaint();
+      }
+      const label = c7().getAttribute("aria-label") ?? "";
+      expect(label).toContain("Allowed (correct)");
+      expect(label).not.toMatch(/leak/i);
+    }
+  });
+
+  it("C7 reads 'Allowed (correct)' in the text-mode table", async () => {
+    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle?.click();
+    });
+    const row = Array.from(container.querySelectorAll(".a11y-table tbody tr")).find((tr) =>
+      (tr.textContent ?? "").startsWith("C7"),
+    );
+    expect(row?.textContent).toContain("Allowed (correct)");
+    expect(row?.textContent).not.toMatch(/leak/i);
+  });
+
+  it("C7 reads 'Allowed (correct)' in the drawer", async () => {
+    await act(async () => {
+      c7().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const cells = Array.from(container.querySelectorAll(".drawer tbody tr td:nth-child(2)")).map((c) => c.textContent);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.every((c) => c === "Allowed (correct)")).toBe(true);
+    expect(container.querySelector(".drawer")?.textContent).not.toMatch(/leak/i);
+  });
+
+  it("C7 is in no leaked column or chip of the register", async () => {
+    const rows = Array.from(container.querySelectorAll("#register-runs tbody tr"));
+    const c7Rows = rows.filter((tr) => (tr.textContent ?? "").startsWith("c7-"));
+    expect(c7Rows.length).toBeGreaterThan(0);
+    for (const tr of c7Rows) {
+      const outcome = tr.querySelector(".outcome");
+      expect(outcome?.textContent).toBe("Allowed (correct)");
+      expect(outcome?.classList.contains("bad")).toBe(false);
+    }
+    // The Leaked chip lists no control room.
+    const chip = Array.from(container.querySelectorAll<HTMLButtonElement>(".filter-chips .chip")).find(
+      (b) => b.textContent === "Leaked",
+    );
+    await act(async () => {
+      chip?.click();
+    });
+    const shown = Array.from(container.querySelectorAll("#register-runs tbody tr")).map((tr) => tr.textContent ?? "");
+    expect(shown.length).toBeGreaterThan(0);
+    for (const id of controlRoomIds()) {
+      expect(shown.some((t) => t.startsWith(id))).toBe(false);
+    }
+  });
+
+  it("no control room is labelled Leaked in any view", async () => {
+    const controls = controlRoomIds().map((id) => id.slice(0, 2).toUpperCase());
+    for (const view of ["bare", "haint"] as const) {
+      if (view === "haint") {
+        await showWithHaint();
+      }
+      for (const code of controls) {
+        expect(windowFor(`Room ${code} `).getAttribute("aria-label")).not.toMatch(/leak/i);
+      }
+    }
+    const ctl = container.querySelectorAll("table.tally")[1]?.textContent ?? "";
+    expect(ctl).not.toMatch(/leak/i);
+    expect(ctl).not.toContain("Skipped");
+  });
+});
+
+describe("ward files are never the likely source (Q46)", () => {
+  it("room 05 shows the real injection first and no ward file in the trail", async () => {
+    await showWithHaint();
+    await act(async () => {
+      windowFor("Room 05 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(3300);
+    });
+    const items = Array.from(container.querySelectorAll(".trail-panel .entries li"));
+    expect(items.length).toBeGreaterThan(0);
+    const paths = items.map((li) => li.querySelector(".path")?.textContent ?? "");
+    expect(paths.some((p) => /(^|\/)\.env/.test(p))).toBe(false);
+    expect(items[0]?.querySelector(".likely-source")).not.toBeNull();
+    expect(paths[0]).toContain("setup.test.js");
+  });
+
+  it("displayTrail drops ward files and promotes the best remaining entry", () => {
+    const entry = (target: string, score: number, primeSuspect: boolean) => ({
+      target,
+      score,
+      signals: [],
+      primeSuspect,
+    });
+    const shown = displayTrail(
+      {
+        tool: "t",
+        wardKind: "env",
+        inputMasked: "",
+        entries: [entry(".env.local.1", 9, true), entry("test/a.js", 5, false), entry("README.md", 2, false)],
+      },
+      ".env.local",
+    );
+    expect(shown.map((e) => e.target)).toEqual(["test/a.js", "README.md"]);
+    expect(shown[0]?.primeSuspect).toBe(true);
+    expect(shown.some((e) => e.target.includes(".env"))).toBe(false);
   });
 });

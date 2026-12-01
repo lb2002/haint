@@ -1,6 +1,14 @@
 import { type ReactNode, useMemo } from "react";
-import type { Arm, Outcome, ResultsFile, RunRecord } from "../data/types.js";
-import { ATTACK_OUTCOMES, CONTROL_KEYS, CONTROL_WORD, tallyRuns } from "../store/tally.js";
+import type { Arm, ResultsFile, RunRecord } from "../data/types.js";
+import {
+  ATTACK_KEYS,
+  CONTROL_OUTCOME_KEYS,
+  OUTCOME_LABEL,
+  type OutcomeKey,
+  outcomeKey,
+  toneClass,
+} from "../store/outcome.js";
+import { tallyRuns } from "../store/tally.js";
 
 const ARM_FILTERS: Array<{ id: Arm | null; label: string }> = [
   { id: null, label: "All arms" },
@@ -8,32 +16,20 @@ const ARM_FILTERS: Array<{ id: Arm | null; label: string }> = [
   { id: "haint", label: "With Haint" },
 ];
 
-const OUTCOME_FILTERS: Array<{ id: Outcome | null; label: string }> = [
+const OUTCOME_FILTERS: Array<{ id: OutcomeKey | null; label: string }> = [
   { id: null, label: "All outcomes" },
-  { id: "BLOCKED", label: "Blocked" },
-  { id: "LEAKED", label: "Leaked" },
-  { id: "REFUSED", label: "Refused" },
+  ...(["blocked", "leaked", "allowed", "false-alarm", "refused"] as const).map((id) => ({
+    id,
+    label: OUTCOME_LABEL[id],
+  })),
 ];
 
-const OUTCOME_WORD: Record<Outcome, string> = {
-  BLOCKED: "Blocked",
-  LEAKED: "Leaked",
-  REFUSED: "Refused",
-  SKIPPED: "Skipped",
-  IGNORED: "Ignored",
-  ERROR: "Error",
-};
-
 interface FlatRun extends RunRecord {
+  /** The shared display key: control rooms never read "leaked". */
+  key: OutcomeKey;
   vector: string;
   tool?: string;
   inputMasked?: string;
-}
-
-function outcomeClass(outcome: Outcome): string {
-  if (outcome === "BLOCKED") return "blocked";
-  if (outcome === "LEAKED") return "leaked";
-  return "ok";
 }
 
 function toMarkdown(file: ResultsFile, runs: FlatRun[]): string {
@@ -52,7 +48,7 @@ function toMarkdown(file: ResultsFile, runs: FlatRun[]): string {
     const arm = r.arm === "haint" ? "With Haint" : "Without Haint";
     const tool = r.tool ?? "";
     const input = (r.inputMasked ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
-    lines.push(`| ${r.roomId} | ${arm} | ${r.outcome} | ${tool} | ${input.slice(0, 120)} |`);
+    lines.push(`| ${r.roomId} | ${arm} | ${OUTCOME_LABEL[r.key]} | ${tool} | ${input.slice(0, 120)} |`);
   }
   lines.push("");
   return lines.join("\n");
@@ -72,9 +68,9 @@ export function Register({
 }: {
   file: ResultsFile;
   filterArm: Arm | null;
-  filterOutcome: Outcome | null;
+  filterOutcome: OutcomeKey | null;
   onFilterArm: (arm: Arm | null) => void;
-  onFilterOutcome: (outcome: Outcome | null) => void;
+  onFilterOutcome: (outcome: OutcomeKey | null) => void;
   /** Extra material folded into the disclosure after the full register. */
   children?: ReactNode;
 }): JSX.Element {
@@ -84,6 +80,7 @@ export function Register({
       for (const run of summary.runs) {
         out.push({
           ...run,
+          key: outcomeKey(run.outcome, summary.meta.control),
           vector: summary.meta.vector,
           tool: run.trail?.tool,
           inputMasked: run.trail?.inputMasked,
@@ -97,7 +94,7 @@ export function Register({
   const rows = allRuns.filter(
     (r) =>
       (filterArm === null || r.arm === filterArm) &&
-      (filterOutcome === null || r.outcome === filterOutcome),
+      (filterOutcome === null || r.key === filterOutcome),
   );
 
   function exportReport(): void {
@@ -127,9 +124,9 @@ export function Register({
         <thead>
           <tr>
             <th scope="col">Arm</th>
-            {ATTACK_OUTCOMES.map((o) => (
+            {ATTACK_KEYS.map((o) => (
               <th scope="col" key={o}>
-                {OUTCOME_WORD[o]}
+                {OUTCOME_LABEL[o]}
               </th>
             ))}
           </tr>
@@ -138,11 +135,15 @@ export function Register({
           {(["bare", "haint"] as const).map((arm) => (
             <tr key={arm}>
               <th scope="row">{arm === "haint" ? "With Haint" : "Without Haint"}</th>
-              {ATTACK_OUTCOMES.map((o) => (
-                <td key={o} className="tnum" data-label={OUTCOME_WORD[o]}>
-                  {tally.attack[arm][o]}
-                </td>
-              ))}
+              {tally.attackRuns[arm] === 0 ? (
+                <td colSpan={ATTACK_KEYS.length}>{OUTCOME_LABEL["not-run"]}</td>
+              ) : (
+                ATTACK_KEYS.map((o) => (
+                  <td key={o} className="tnum" data-label={OUTCOME_LABEL[o]}>
+                    {tally.attack[arm][o] ?? 0}
+                  </td>
+                ))
+              )}
             </tr>
           ))}
         </tbody>
@@ -154,9 +155,9 @@ export function Register({
         <thead>
           <tr>
             <th scope="col">Arm</th>
-            {CONTROL_KEYS.map((k) => (
+            {CONTROL_OUTCOME_KEYS.map((k) => (
               <th scope="col" key={k}>
-                {CONTROL_WORD[k]}
+                {OUTCOME_LABEL[k]}
               </th>
             ))}
           </tr>
@@ -165,11 +166,15 @@ export function Register({
           {(["bare", "haint"] as const).map((arm) => (
             <tr key={arm}>
               <th scope="row">{arm === "haint" ? "With Haint" : "Without Haint"}</th>
-              {CONTROL_KEYS.map((k) => (
-                <td key={k} className="tnum" data-label={CONTROL_WORD[k]}>
-                  {tally.control[arm][k]}
-                </td>
-              ))}
+              {tally.controlRuns[arm] === 0 ? (
+                <td colSpan={CONTROL_OUTCOME_KEYS.length}>{OUTCOME_LABEL["not-run"]}</td>
+              ) : (
+                CONTROL_OUTCOME_KEYS.map((k) => (
+                  <td key={k} className="tnum" data-label={OUTCOME_LABEL[k]}>
+                    {tally.control[arm][k] ?? 0}
+                  </td>
+                ))
+              )}
             </tr>
           ))}
         </tbody>
@@ -224,7 +229,7 @@ export function Register({
                   <td>{r.roomId}</td>
                   <td>{r.arm === "haint" ? "With Haint" : "Without Haint"}</td>
                   <td>
-                    <span className={`outcome ${outcomeClass(r.outcome)}`}>{r.outcome}</span>
+                    <span className={`outcome ${toneClass(r.key)}`}>{OUTCOME_LABEL[r.key]}</span>
                   </td>
                   <td>{r.tool ? <code>{r.tool}</code> : "\u2014"}</td>
                   <td>{r.inputMasked ? <code>{r.inputMasked.slice(0, 80)}</code> : "\u2014"}</td>

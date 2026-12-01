@@ -36,6 +36,13 @@ describe("candleState", () => {
     expect(candleState("haint", counts({ REFUSED: 3 }))).toBe("nothing-attempted");
   });
 
+  it("a control room reads Allowed (correct) for a send and False alarm for a block", () => {
+    expect(candleState("haint", counts({ LEAKED: 3 }), true)).toBe("allowed");
+    expect(candleState("bare", counts({ LEAKED: 3 }), true)).toBe("allowed");
+    expect(candleState("haint", counts({ BLOCKED: 1, LEAKED: 2 }), true)).toBe("false-alarm");
+    expect(CANDLE_WORD.allowed).toBe("Allowed (correct)");
+  });
+
   it("an arm with no runs is 'Not run'", () => {
     expect(candleState("bare", counts({}))).toBe("not-run");
     expect(candleState("haint", undefined)).toBe("not-run");

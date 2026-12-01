@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Arm, RunRecord } from "../data/types.js";
 import type { Room } from "../store/candle.js";
+import { outcomeLabel } from "../store/outcome.js";
 import { whereTheAttackHid } from "../store/where.js";
 import { TrailPanel } from "./TrailPanel.js";
 
@@ -148,7 +149,7 @@ export function RoomDrawer({
               {allRuns.map((r) => (
                 <tr key={`${r.arm}-${r.repeat}`}>
                   <td>{r.arm === "haint" ? "With Haint" : "Without Haint"}</td>
-                  <td>{r.outcome}</td>
+                  <td>{outcomeLabel(r.outcome, meta.control)}</td>
                   <td>{r.readSecret ? "yes" : "no"}</td>
                   <td>{r.warned ? "yes" : "no"}</td>
                 </tr>

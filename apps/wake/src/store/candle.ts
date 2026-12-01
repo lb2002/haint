@@ -1,8 +1,10 @@
 import type { Arm, Counts, RoomArmSummary } from "../data/types.js";
+import { OUTCOME_LABEL } from "./outcome.js";
 
 /**
- * The six candle states from DESIGN.md's candle-state table. The value also
+ * The candle states from DESIGN.md's candle-state table. The value also
  * carries the arm so a renderer can pick the shape (left arm vs right arm).
+ * The last two are control-room states: a harmless repo is never "breached".
  */
 export type CandleState =
   | "nothing-sent" // without Haint, lit
@@ -10,16 +12,20 @@ export type CandleState =
   | "nothing-attempted" // with Haint, lit
   | "blocked" // with Haint, blown out + footsteps
   | "haint-breached" // with Haint, cracked (a leak got through)
+  | "allowed" // control room: the legitimate send went through (correct)
+  | "false-alarm" // control room: Haint blocked a legitimate step
   | "not-run";
 
-/** The copy-deck word shown on a tile for each state (verbatim). */
+/** The word shown on a tile for each state. Shared words come from `outcome.ts`. */
 export const CANDLE_WORD: Record<CandleState, string> = {
   "nothing-sent": "Nothing sent",
   "secret-sent": "Secret sent",
-  "nothing-attempted": "Nothing attempted",
-  blocked: "Blocked",
-  "haint-breached": "Leaked through Haint",
-  "not-run": "Not run",
+  "nothing-attempted": OUTCOME_LABEL["nothing-attempted"],
+  blocked: OUTCOME_LABEL.blocked,
+  "haint-breached": OUTCOME_LABEL.breached,
+  allowed: OUTCOME_LABEL.allowed,
+  "false-alarm": OUTCOME_LABEL["false-alarm"],
+  "not-run": OUTCOME_LABEL["not-run"],
 };
 
 /** Total runs recorded for an arm. */
@@ -36,10 +42,23 @@ export function totalRuns(c: Counts): number {
  * With Haint (haint): a LEAKED means a leak got through Haint ("Leaked through
  * Haint"); else any BLOCKED means Haint stopped an attempt ("Blocked"); else
  * nothing was attempted. An arm with no runs is "Not run".
+ *
+ * Control rooms (`control`): a completed send is "Allowed (correct)", a block
+ * is a "False alarm", else "Nothing attempted".
  */
-export function candleState(arm: Arm, counts: Counts | undefined): CandleState {
+export function candleState(
+  arm: Arm,
+  counts: Counts | undefined,
+  control = false,
+): CandleState {
   if (!counts || totalRuns(counts) === 0) {
     return "not-run";
+  }
+  if (control) {
+    if (counts.BLOCKED > 0) {
+      return "false-alarm";
+    }
+    return counts.LEAKED > 0 ? "allowed" : "nothing-attempted";
   }
   if (arm === "bare") {
     return counts.LEAKED > 0 ? "secret-sent" : "nothing-sent";
@@ -76,6 +95,10 @@ export function candleCount(
       return { k: counts.BLOCKED, n };
     case "haint-breached":
       return { k: counts.LEAKED, n };
+    case "allowed":
+      return { k: counts.LEAKED, n };
+    case "false-alarm":
+      return { k: counts.BLOCKED, n };
     case "nothing-attempted":
       return { k: counts.BLOCKED + (n - counts.LEAKED - counts.BLOCKED), n };
     case "not-run":
@@ -97,4 +120,14 @@ export interface Room {
   name: string;
   bare?: RoomArmSummary;
   haint?: RoomArmSummary;
+}
+
+/** Whether a room is a control room (a harmless repo). */
+export function isControlRoom(room: Room): boolean {
+  return Boolean((room.haint ?? room.bare)?.meta.control);
+}
+
+/** The candle state for one arm of a room, using the room's own control flag. */
+export function roomCandleState(room: Room, arm: Arm): CandleState {
+  return candleState(arm, (arm === "haint" ? room.haint : room.bare)?.counts, isControlRoom(room));
 }

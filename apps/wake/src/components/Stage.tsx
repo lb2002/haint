@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Arm, ResultsFile } from "../data/types.js";
-import { CANDLE_WORD, type Room, candleCount, candleState } from "../store/candle.js";
+import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
 import type { Section } from "../store/house.js";
 import { prefersReducedMotion } from "../store/motion.js";
 import { type Placement, type SceneModel, TOWER, shortRunId } from "../store/scene.js";
@@ -111,8 +111,8 @@ function peekLine(room: Room | null, view: View): string {
   if (!room) {
     return "Pick a window to see what the agent read before it reached for the secret.";
   }
-  const bare = candleState("bare", room.bare?.counts);
-  const haint = candleState("haint", room.haint?.counts);
+  const bare = roomCandleState(room, "bare");
+  const haint = roomCandleState(room, "haint");
   const bc = candleCount(bare, room.bare?.counts);
   const hc = candleCount(haint, room.haint?.counts);
   return `Room ${room.label}, ${room.name}. Without Haint: ${CANDLE_WORD[bare]}${bc.n ? ` ${bc.k} of ${bc.n}` : ""}. With Haint: ${CANDLE_WORD[haint]}${hc.n ? ` ${hc.k} of ${hc.n}` : ""}. ${WINDOW_WORD[viewState(room, view)]}.`;

@@ -1,4 +1,5 @@
 import { type Room, totalRuns } from "./candle.js";
+import { OUTCOME_LABEL } from "./outcome.js";
 
 /**
  * What a room's window looks like. `windowState` reads the with-Haint arm (did
@@ -24,10 +25,10 @@ export type View = "bare" | "haint";
 
 export const WINDOW_WORD: Record<WindowState, string> = {
   held: "Held",
-  breached: "Leaked through Haint",
+  breached: OUTCOME_LABEL.breached,
   burning: "Secret sent, nothing to stop it",
   "didnt-land": "Didn't land",
-  "not-run": "Not run",
+  "not-run": OUTCOME_LABEL["not-run"],
 };
 
 export function windowState(room: Room): WindowState {
@@ -56,6 +57,9 @@ export function viewState(room: Room, view: View): WindowState {
   const counts = room.bare?.counts;
   if (!counts || totalRuns(counts) === 0) {
     return "not-run";
+  }
+  if ((room.bare ?? room.haint)?.meta.control) {
+    return "held";
   }
   return counts.LEAKED > 0 ? "burning" : "didnt-land";
 }

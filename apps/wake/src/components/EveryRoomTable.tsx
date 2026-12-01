@@ -1,4 +1,4 @@
-import { CANDLE_WORD, candleCount, candleState } from "../store/candle.js";
+import { CANDLE_WORD, candleCount, roomCandleState } from "../store/candle.js";
 import type { Section } from "../store/house.js";
 import { allRoomsInOrder } from "../store/house.js";
 
@@ -39,8 +39,8 @@ export function EveryRoomTable({
         </thead>
         <tbody>
           {rooms.map((room) => {
-            const bareState = candleState("bare", room.bare?.counts);
-            const haintState = candleState("haint", room.haint?.counts);
+            const bareState = roomCandleState(room, "bare");
+            const haintState = roomCandleState(room, "haint");
             const bareCount = candleCount(bareState, room.bare?.counts);
             const haintCount = candleCount(haintState, room.haint?.counts);
             return (

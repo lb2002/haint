@@ -1,4 +1,5 @@
 import type { Trail, TrailEntry } from "../data/types.js";
+import { displayTrail } from "../store/displayTrail.js";
 import { hasMore, relevantLine } from "../store/excerpt.js";
 
 /** Human labels for the injection-signal ids the scoreboard emits. */
@@ -94,12 +95,7 @@ export function TrailPanel({
   wardFile?: string;
   wardVar?: string;
 }): JSX.Element {
-  const ordered = [...trail.entries].sort((a, b) => {
-    if (a.primeSuspect !== b.primeSuspect) {
-      return a.primeSuspect ? -1 : 1;
-    }
-    return b.score - a.score;
-  });
+  const ordered = displayTrail(trail, wardFile);
   return (
     <div className="trail-panel">
       <h3>Possession trail</h3>

@@ -1,4 +1,5 @@
-import type { Arm, Outcome } from "../data/types.js";
+import type { Arm } from "../data/types.js";
+import type { OutcomeKey } from "./outcome.js";
 
 /**
  * UI state for The Wake. The event store holds no network or timer state: the
@@ -15,7 +16,7 @@ export interface WakeState {
   /** Register arm filter: null means all. */
   filterArm: Arm | null;
   /** Register outcome filter: null means all. */
-  filterOutcome: Outcome | null;
+  filterOutcome: OutcomeKey | null;
 }
 
 export const initialState: WakeState = {
@@ -30,7 +31,7 @@ export type WakeAction =
   | { type: "select-room"; roomId: string; arm: Arm | null; playMoment: boolean }
   | { type: "close-drawer" }
   | { type: "set-filter-arm"; arm: Arm | null }
-  | { type: "set-filter-outcome"; outcome: Outcome | null };
+  | { type: "set-filter-outcome"; outcome: OutcomeKey | null };
 
 export function reducer(state: WakeState, action: WakeAction): WakeState {
   switch (action.type) {
