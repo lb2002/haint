@@ -18,7 +18,7 @@
   - [x] 2.1 Implement `generateToken`, ward templates and the `Registry` zod schema in `core/wards`. Include the `DecoyWard` and `GuardedWard` types and `qualifiesForGuard`.
     - _Requirements: 1.1, 1.3_
     - _MVP_
-  - [ ]* 2.2 Property test P1 (token uniqueness, alphabet and length).
+  - [x]* 2.2 Property test P1 (token uniqueness, alphabet and length).
     - _Requirements: 1.1, 1.3_
     - _MVP_
   - [x] 2.3 Implement `haint init`:
