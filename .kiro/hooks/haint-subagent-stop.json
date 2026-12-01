@@ -5,7 +5,7 @@
       "name": "haint-subagent-stop",
       "description": "Haint SubagentStop hook: advisory log line when a subagent finishes.",
       "trigger": "SubagentStop",
-      "action": { "type": "command", "command": "node .haint/bin/haint.mjs vigil --subagent" },
+      "action": { "type": "command", "command": "node packages/cli/dist/haint.js vigil --subagent" },
       "timeout": 5,
       "enabled": true
     }

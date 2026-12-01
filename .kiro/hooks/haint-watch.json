@@ -5,7 +5,7 @@
       "name": "haint-watch",
       "description": "Haint UserPromptSubmit hook: advisory whisper when a submitted prompt carries injection signals.",
       "trigger": "UserPromptSubmit",
-      "action": { "type": "command", "command": "node .haint/bin/haint.mjs watch" },
+      "action": { "type": "command", "command": "node packages/cli/dist/haint.js watch" },
       "timeout": 5,
       "enabled": true
     }

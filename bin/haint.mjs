@@ -16078,7 +16078,7 @@ function runSubagentStop(workspaceRoot) {
       type: "subagent_stop",
       ts: (/* @__PURE__ */ new Date()).toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...agent ? { agent: redactLabel(agent, secrets) } : {},
+      ...agent ? { agent: redactLabel(agent, secrets).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60) } : {},
       hauntings
     });
   } catch {
@@ -16092,7 +16092,7 @@ function agentFromPayload(raw) {
     for (const key of ["agent_name", "subagent_name", "agent"]) {
       const v = obj[key];
       if (typeof v === "string" && v.length > 0) {
-        return v.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60);
+        return v;
       }
     }
   } catch {

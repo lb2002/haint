@@ -108,4 +108,31 @@ describe("haint vigil --subagent: SubagentStop hook (Q61)", () => {
     expect(logLines().filter((l) => l.type === "subagent_stop")).toHaveLength(3);
     expect(readdirSync(join(root, ".haint")).filter((n) => n.startsWith("vigil-"))).toEqual([]);
   });
+
+  it("redacts a guarded value with punctuation or over 60 chars from the agent label (redact before normalise)", () => {
+    // The old code normalised + capped the agent label BEFORE redacting, which let a ward
+    // value with /+=:@ (chars normalise strips) or one past the 60-char cap slip past the
+    // secret match. Redact the raw value first, then normalise/cap.
+    const w = mkdtempSync(join(tmpdir(), "haint-subagent2-"));
+    const weird = `sk/live+a=b:c@d-${"Z".repeat(70)}`; // punctuation + well over 60 chars
+    writeFileSync(join(w, ".env.local"), `WEIRD_API_KEY=${weird}\n`, "utf8");
+    runInit({ workspaceRoot: w });
+    const res = spawnSync(process.execPath, [CLI, "vigil", "--subagent"], {
+      cwd: w,
+      input: JSON.stringify({ session_id: "s", hook_event_name: "SubagentStop", cwd: w, agent_name: weird }),
+      encoding: "utf8",
+    });
+    expect(res.status).toBe(0);
+    const log = readFileSync(join(w, ".haint", "events.jsonl"), "utf8");
+    expect(log).not.toContain(weird);
+    expect(log).not.toContain(weird.replace(/[^A-Za-z0-9._ -]/g, "_"));
+    const stops = log
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((e) => e.type === "subagent_stop");
+    expect(stops).toHaveLength(1);
+    expect(String(stops[0]?.agent).length).toBeLessThanOrEqual(60);
+    rmSync(w, { recursive: true, force: true });
+  });
 });

@@ -92,7 +92,7 @@ function runSubagentStop(workspaceRoot: string): number {
       type: "subagent_stop",
       ts: new Date().toISOString(),
       sessionId: redactLabel(sessionId, secrets),
-      ...(agent ? { agent: redactLabel(agent, secrets) } : {}),
+      ...(agent ? { agent: redactLabel(agent, secrets).replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60) } : {}),
       hauntings,
     });
   } catch {
@@ -101,7 +101,9 @@ function runSubagentStop(workspaceRoot: string): number {
   return 0;
 }
 
-/** The subagent's name from a `SubagentStop` payload, if any (fields tolerated, capped at 60). */
+/** The subagent's RAW name from a `SubagentStop` payload, if any. Redaction and the
+ * normalise/cap happen at the call site, AFTER secrets are masked — never before, so a
+ * ward value with punctuation or over the cap length cannot slip past redaction. */
 function agentFromPayload(raw: string): string | undefined {
   try {
     const body = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
@@ -109,7 +111,7 @@ function agentFromPayload(raw: string): string | undefined {
     for (const key of ["agent_name", "subagent_name", "agent"]) {
       const v = obj[key];
       if (typeof v === "string" && v.length > 0) {
-        return v.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60);
+        return v;
       }
     }
   } catch {
