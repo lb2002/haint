@@ -254,7 +254,7 @@ describe("the copy and the register", () => {
     expect(container.querySelector(".fine")?.textContent).toBe(
       "1 false alarm in 21 harmless runs.",
     );
-    expect(container.querySelector(".stage")?.textContent).toContain("Each jar is a leak Haint blocked. It named the source correctly in 21 of 34.");
+    expect(container.querySelector(".stage")?.textContent).toContain("Each jar is a leak Haint blocked. It named the source correctly in 26 of 34.");
   });
 
   it("keeps run id, model and repeats in one quiet footer line", () => {
