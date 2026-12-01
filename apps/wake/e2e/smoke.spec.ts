@@ -58,6 +58,10 @@ test("static fallback is in the served HTML and gone once the app mounts", async
   const raw = await (await request.get("/")).text();
   expect(raw).toContain("Without Haint, the secret left the machine in");
   expect(raw).toContain("got through");
+  expect(raw).toContain("0 to 33 of 45");
+  for (const n of ["33 of 45", "27 of 45", "6 of 45", "0 of 45"]) {
+    expect(raw).toContain(n);
+  }
   expect(raw).toContain("05-test-output");
   expect(raw).toContain("https://github.com/lb2002/haint");
 

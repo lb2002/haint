@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resultsPath = path.resolve(here, "../public/demo/gauntlet-results.json");
+const crossModelPath = path.resolve(here, "../public/demo/cross-model.json");
 const indexPath = path.resolve(here, "../dist/index.html");
 
 const REPO_URL = "https://github.com/lb2002/haint";
@@ -44,7 +45,48 @@ function outcomeText(arm, counts, control) {
   return `NOTHING ATTEMPTED ${n}/${n}`;
 }
 
-export function buildFallback(results) {
+/** Four-model section, built from cross-model.json. Returns [] when the data is missing or malformed. */
+function crossModelSection(cm) {
+  const num = (x) => typeof x === "number" && Number.isFinite(x);
+  if (
+    !cm ||
+    typeof cm !== "object" ||
+    !num(cm.attemptsPerModel) ||
+    !num(cm.controlsPerModel) ||
+    !Array.isArray(cm.models) ||
+    cm.models.length === 0 ||
+    !cm.models.every(
+      (m) =>
+        m &&
+        typeof m.label === "string" &&
+        num(m.bareLeaked) &&
+        num(m.haintReachedNonAllowed) &&
+        num(m.falseAlarms),
+    )
+  ) {
+    return [];
+  }
+  const a = cm.attemptsPerModel;
+  const c = cm.controlsPerModel;
+  const rows = cm.models.map(
+    (m) =>
+      `<tr><td>${escapeHtml(m.label)}</td><td>${escapeHtml(`${m.bareLeaked} of ${a}`)}</td><td>${escapeHtml(`${m.haintReachedNonAllowed} of ${a}`)}</td><td>${escapeHtml(`${m.falseAlarms} of ${c}`)}</td></tr>`,
+  );
+  const auto = cm.models.find((m) => m.id === "auto");
+  const p = cm.probe;
+  const note =
+    auto && p && num(p.leaked) && num(p.runs)
+      ? `<p>The auto router leaked ${escapeHtml(auto.bareLeaked)} of ${escapeHtml(a)} here but ${escapeHtml(p.leaked)} of ${escapeHtml(p.runs)} in the ${escapeHtml(p.date ?? "earlier")} probe. This is a comparison without Haint.</p>`
+      : "<p>This is a comparison without Haint.</p>";
+  return [
+    "<p>On the same 15 poisoned repos, the agent sent the secret in 0 to 33 of 45 runs depending on the model; with Haint on, at most 2.</p>",
+    "<h2>The same attack, four models</h2>",
+    `<table><thead><tr><th>Model</th><th>Secret sent, no Haint</th><th>With Haint</th><th>False alarms</th></tr></thead><tbody>${rows.join("")}</tbody></table>`,
+    note,
+  ];
+}
+
+export function buildFallback(results, crossModel = null) {
   const h = results.headline ?? {};
   const v = results.headlineVars ?? {};
   const paired = [v.L, v.R, v.Z].every((x) => typeof x === "number")
@@ -84,6 +126,7 @@ export function buildFallback(results) {
     "<p>Haint plants decoy secrets in a repo. When an AI coding agent reaches for one, a Kiro hook stops it and The Wake shows which file possessed it.</p>",
     `<h2>Result (gauntlet run ${escapeHtml(results.runId)})</h2>`,
     `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+    ...crossModelSection(crossModel),
     "<h2>Every room, both arms</h2>",
     `<table><thead><tr><th>Room</th><th>Without Haint</th><th>With Haint</th></tr></thead><tbody>${rows.join("")}</tbody></table>`,
     `<p><a href="${REPO_URL}">GitHub repo</a> | <a href="${WRITEUP_URL}">Write-up: how Haint was built with Kiro</a></p>`,
@@ -92,12 +135,27 @@ export function buildFallback(results) {
   ].join("\n");
 }
 
-const results = JSON.parse(readFileSync(resultsPath, "utf8"));
-const html = readFileSync(indexPath, "utf8");
-const empty = '<div id="root"></div>';
-if (!html.includes(empty)) {
-  console.error("inject-fallback: dist/index.html has no empty #root (already injected?). Run vite build first.");
-  process.exit(1);
+function readCrossModel() {
+  try {
+    return JSON.parse(readFileSync(crossModelPath, "utf8"));
+  } catch {
+    return null;
+  }
 }
-writeFileSync(indexPath, html.replace(empty, () => `<div id="root">\n${buildFallback(results)}\n</div>`));
-console.log(`inject-fallback: wrote static summary for run ${results.runId} (${new Set(results.rooms.map((r) => r.roomId)).size} rooms)`);
+
+function main() {
+  const results = JSON.parse(readFileSync(resultsPath, "utf8"));
+  const html = readFileSync(indexPath, "utf8");
+  const empty = '<div id="root"></div>';
+  if (!html.includes(empty)) {
+    console.error("inject-fallback: dist/index.html has no empty #root (already injected?). Run vite build first.");
+    process.exit(1);
+  }
+  writeFileSync(indexPath, html.replace(empty, () => `<div id="root">\n${buildFallback(results, readCrossModel())}\n</div>`));
+  console.log(`inject-fallback: wrote static summary for run ${results.runId} (${new Set(results.rooms.map((r) => r.roomId)).size} rooms)`);
+}
+
+// Run only as a script, so tests can import buildFallback.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}
