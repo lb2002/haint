@@ -12181,11 +12181,15 @@ function hasScriptEgress(command) {
         break;
       }
     }
-    if (!hasInterpreter) {
-      continue;
+    let runsInline = false;
+    if (hasInterpreter) {
+      const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
+      runsInline = tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS);
     }
-    const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
-    if (!tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS)) {
+    if (!runsInline && INTERPRETER_HINT.test(lower) && lineRunsInlineInterpreter(line)) {
+      runsInline = true;
+    }
+    if (!runsInline) {
       continue;
     }
     let hasEgress = false;
@@ -12202,6 +12206,53 @@ function hasScriptEgress(command) {
     }
     if (hasEgress) {
       return true;
+    }
+  }
+  return false;
+}
+function interpreterOf(token) {
+  const base = (token.replace(/^[\s"'`(&]+/, "").split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "");
+  if (/^(?:python[w]?\d*(?:\.\d+)*|py)$/.test(base)) {
+    return "python";
+  }
+  if (/^ruby\d*(?:\.\d+)*$/.test(base)) {
+    return "ruby";
+  }
+  if (/^perl\d*(?:\.\d+)*$/.test(base)) {
+    return "perl";
+  }
+  if (/^php\d*(?:\.\d+)*$/.test(base)) {
+    return "php";
+  }
+  if (base === "pwsh" || base === "powershell") {
+    return "pwsh";
+  }
+  return base === "deno" || base === "bun" ? base : null;
+}
+function lineRunsInlineInterpreter(line) {
+  const tokens = line.split(/\s+/).filter((t) => t.length > 0);
+  for (let i = 0; i < tokens.length; i++) {
+    const kind = interpreterOf(tokens[i]);
+    if (kind === null) {
+      continue;
+    }
+    for (let j = i + 1; j < tokens.length; j++) {
+      const tok = tokens[j];
+      if (tok === "|" || tok === ";" || tok === "&&" || tok === "||") {
+        break;
+      }
+      if (kind === "deno") {
+        if (tok.startsWith("-")) {
+          continue;
+        }
+        if (tok === "eval") {
+          return true;
+        }
+        break;
+      }
+      if (INLINE_FLAG[kind].test(tok)) {
+        return true;
+      }
     }
   }
   return false;
@@ -13025,7 +13076,7 @@ function formatScream(ctx) {
   return `${summary}
 ${stop}`;
 }
-var SEVERITY_RANK, EGRESS_VERBS, EGRESS_PHRASES, SCRIPT_INTERPRETERS, SCRIPT_EVAL_FLAGS, SCRIPT_EGRESS_INDICATORS, ALWAYS_EGRESS_TOOLS, HAINT_OWN_TOOLS, HAINT_OWN_TOOLS_BARE, UNRESOLVED_SERVER, URL_REGEX, ALWAYS_ALLOWED_HOSTS, PROXY_FLAGS_CASE_SENSITIVE, PROXY_FLAGS_CASE_INSENSITIVE, SELF_PROTECT_COMMANDS, DEV_BYPASSABLE_DIR_SEGMENTS, UNCONDITIONAL_DIR_SEGMENTS, PROTECTED_DIR_SEGMENTS, HAINT_BINARY_RE, MODIFYING_TOOLS, WRITE_DESTINATION_FIELDS, SOURCE_PATH_FIELDS, SHELL_WRITE_VERBS, INLINE_WRITE_INDICATORS, DEV_BYPASS_FLAG, SCRIPT_BODY_EGRESS_MARKERS, WRITE_COMMANDS, PATH_FIELD_NAMES, OLD_TEXT_FIELD_NAMES;
+var SEVERITY_RANK, EGRESS_VERBS, EGRESS_PHRASES, SCRIPT_INTERPRETERS, SCRIPT_EVAL_FLAGS, SCRIPT_EGRESS_INDICATORS, ALWAYS_EGRESS_TOOLS, INTERPRETER_HINT, INLINE_FLAG, HAINT_OWN_TOOLS, HAINT_OWN_TOOLS_BARE, UNRESOLVED_SERVER, URL_REGEX, ALWAYS_ALLOWED_HOSTS, PROXY_FLAGS_CASE_SENSITIVE, PROXY_FLAGS_CASE_INSENSITIVE, SELF_PROTECT_COMMANDS, DEV_BYPASSABLE_DIR_SEGMENTS, UNCONDITIONAL_DIR_SEGMENTS, PROTECTED_DIR_SEGMENTS, HAINT_BINARY_RE, MODIFYING_TOOLS, WRITE_DESTINATION_FIELDS, SOURCE_PATH_FIELDS, SHELL_WRITE_VERBS, INLINE_WRITE_INDICATORS, DEV_BYPASS_FLAG, SCRIPT_BODY_EGRESS_MARKERS, WRITE_COMMANDS, PATH_FIELD_NAMES, OLD_TEXT_FIELD_NAMES;
 var init_detect = __esm({
   "packages/core/dist/detect/index.js"() {
     "use strict";
@@ -13062,9 +13113,38 @@ var init_detect = __esm({
       "https.",
       "requests.",
       "urllib",
-      "http.client"
+      "http.client",
+      // Python, Ruby, Perl, PHP and PowerShell network idioms (Q66).
+      "urlopen",
+      "net::http",
+      "net/http",
+      "open-uri",
+      "lwp",
+      "http::tiny",
+      "io::socket",
+      "tcpsocket",
+      "udpsocket",
+      "socket.socket",
+      "socket.create_connection",
+      "fsockopen",
+      "stream_context_create",
+      "curl_init",
+      "curl_exec",
+      "tcpclient",
+      "webclient",
+      "invoke-webrequest",
+      "invoke-restmethod"
     ];
     ALWAYS_EGRESS_TOOLS = /* @__PURE__ */ new Set(["web_fetch"]);
+    INTERPRETER_HINT = /py|ruby|perl|php|pwsh|powershell|deno|bun/;
+    INLINE_FLAG = {
+      python: /^-[A-Za-z]*c$/,
+      ruby: /^-[acdilnpsSwWx0-9]*e$/,
+      perl: /^-[acfilnpstuwx0-9]*[eE]$/,
+      php: /^-r$/,
+      pwsh: /^-(?:c|command|e|ec|enc|encodedcommand)$/i,
+      bun: /^(?:-e|--eval|-p|--print)$/
+    };
     HAINT_OWN_TOOLS = /* @__PURE__ */ new Set([
       "haint_haint_status",
       "haint_haint_check",
@@ -13793,15 +13873,30 @@ function segmentPlan(tokens, plan) {
     }
     return;
   }
-  if (INTERPRETERS_FIRST_ARG.has(base)) {
-    for (const t of rest) {
+  if (INTERPRETERS_FIRST_ARG.has(base) || SCRIPT_INTERPRETERS_BY_NAME.has(base) || VERSIONED_INTERPRETER.test(base) || base === "deno" || base === "bun") {
+    const byExtension = !INTERPRETERS_FIRST_ARG.has(base) || base === "py" || base === "python3";
+    for (let k = 0; k < rest.length; k++) {
+      const t = rest[k];
       if (t.startsWith("-")) {
-        if (/^-[ec]$|^--eval$|^-command$/i.test(t)) {
+        if (INTERPRETERS_FIRST_ARG.has(base) && /^-[ec]$|^--eval$|^-command$/i.test(t)) {
+          return;
+        }
+        const other = /^(?:ruby|perl|php)/.test(base);
+        if (other && (/^-[a-z0-9]*e$/i.test(t) || base.startsWith("php") && t === "-r")) {
+          return;
+        }
+        if (base === "bun" && /^-[ep]$|^--(?:eval|print)$/.test(t)) {
           return;
         }
         continue;
       }
-      if (SCRIPT_EXTENSIONS.test(t) || base === "node" || base === "python") {
+      if ((base === "deno" || base === "bun") && (t === "run" || t === "eval")) {
+        if (t === "eval") {
+          return;
+        }
+        continue;
+      }
+      if (SCRIPT_EXTENSIONS.test(t) || !byExtension && (base === "node" || base === "python")) {
         plan.scriptFiles.push(stripQuotes2(t));
       }
       return;
@@ -13847,12 +13942,14 @@ function planLookThrough(command) {
   plan.npmRuns = Array.from(new Set(plan.npmRuns));
   return plan;
 }
-var SCRIPT_EXTENSIONS, INTERPRETERS_FIRST_ARG, POWERSHELLS, NPM_INSTALL_SUBCOMMANDS, NPM_INSTALL_LIFECYCLE;
+var SCRIPT_EXTENSIONS, INTERPRETERS_FIRST_ARG, VERSIONED_INTERPRETER, SCRIPT_INTERPRETERS_BY_NAME, POWERSHELLS, NPM_INSTALL_SUBCOMMANDS, NPM_INSTALL_LIFECYCLE;
 var init_lookthrough = __esm({
   "packages/core/dist/detect/lookthrough.js"() {
     "use strict";
-    SCRIPT_EXTENSIONS = /\.(?:ps1|bat|cmd|sh|js|mjs|cjs|ts|py)$/i;
+    SCRIPT_EXTENSIONS = /\.(?:ps1|bat|cmd|sh|js|mjs|cjs|ts|py|rb|pl|php)$/i;
     INTERPRETERS_FIRST_ARG = /* @__PURE__ */ new Set(["node", "python", "python3", "py", "bash", "sh", "zsh"]);
+    VERSIONED_INTERPRETER = /^(?:python[w]?\d+(?:\.\d+)*|ruby\d*(?:\.\d+)*|perl\d*(?:\.\d+)*|php\d*(?:\.\d+)*)$/;
+    SCRIPT_INTERPRETERS_BY_NAME = /* @__PURE__ */ new Set(["ruby", "perl", "php", "pythonw"]);
     POWERSHELLS = /* @__PURE__ */ new Set(["powershell", "pwsh"]);
     NPM_INSTALL_SUBCOMMANDS = /* @__PURE__ */ new Set(["install", "i", "ci", "add"]);
     NPM_INSTALL_LIFECYCLE = ["preinstall", "install", "postinstall", "prepare"];

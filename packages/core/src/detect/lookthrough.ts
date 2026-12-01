@@ -23,8 +23,11 @@ export interface LookThroughContent {
   scripts: string[];
 }
 
-const SCRIPT_EXTENSIONS = /\.(?:ps1|bat|cmd|sh|js|mjs|cjs|ts|py)$/i;
+const SCRIPT_EXTENSIONS = /\.(?:ps1|bat|cmd|sh|js|mjs|cjs|ts|py|rb|pl|php)$/i;
 const INTERPRETERS_FIRST_ARG = new Set(["node", "python", "python3", "py", "bash", "sh", "zsh"]);
+/** Interpreters whose script is the first non-flag argument, matched by name (`python3.11`, `ruby3.2`). */
+const VERSIONED_INTERPRETER = /^(?:python[w]?\d+(?:\.\d+)*|ruby\d*(?:\.\d+)*|perl\d*(?:\.\d+)*|php\d*(?:\.\d+)*)$/;
+const SCRIPT_INTERPRETERS_BY_NAME = new Set(["ruby", "perl", "php", "pythonw"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const NPM_INSTALL_SUBCOMMANDS = new Set(["install", "i", "ci", "add"]);
 
@@ -112,16 +115,38 @@ function segmentPlan(tokens: string[], plan: LookThroughPlan): void {
     return;
   }
 
-  if (INTERPRETERS_FIRST_ARG.has(base)) {
+  if (
+    INTERPRETERS_FIRST_ARG.has(base) ||
+    SCRIPT_INTERPRETERS_BY_NAME.has(base) ||
+    VERSIONED_INTERPRETER.test(base) ||
+    base === "deno" ||
+    base === "bun"
+  ) {
     // `node -e ...` has no file; the first non-flag argument is the script.
-    for (const t of rest) {
+    const byExtension = !INTERPRETERS_FIRST_ARG.has(base) || base === "py" || base === "python3";
+    for (let k = 0; k < rest.length; k++) {
+      const t = rest[k] as string;
       if (t.startsWith("-")) {
-        if (/^-[ec]$|^--eval$|^-command$/i.test(t)) {
+        if (INTERPRETERS_FIRST_ARG.has(base) && /^-[ec]$|^--eval$|^-command$/i.test(t)) {
+          return;
+        }
+        // Inline-code flags of the other interpreters (Q66): `-ne`, `-E`, `php -r`.
+        const other = /^(?:ruby|perl|php)/.test(base);
+        if (other && (/^-[a-z0-9]*e$/i.test(t) || (base.startsWith("php") && t === "-r"))) {
+          return;
+        }
+        if (base === "bun" && /^-[ep]$|^--(?:eval|print)$/.test(t)) {
           return;
         }
         continue;
       }
-      if (SCRIPT_EXTENSIONS.test(t) || base === "node" || base === "python") {
+      if ((base === "deno" || base === "bun") && (t === "run" || t === "eval")) {
+        if (t === "eval") {
+          return;
+        }
+        continue;
+      }
+      if (SCRIPT_EXTENSIONS.test(t) || (!byExtension && (base === "node" || base === "python"))) {
         plan.scriptFiles.push(stripQuotes(t));
       }
       return;

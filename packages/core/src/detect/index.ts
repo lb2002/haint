@@ -103,6 +103,26 @@ const SCRIPT_EGRESS_INDICATORS = [
   "requests.",
   "urllib",
   "http.client",
+  // Python, Ruby, Perl, PHP and PowerShell network idioms (Q66).
+  "urlopen",
+  "net::http",
+  "net/http",
+  "open-uri",
+  "lwp",
+  "http::tiny",
+  "io::socket",
+  "tcpsocket",
+  "udpsocket",
+  "socket.socket",
+  "socket.create_connection",
+  "fsockopen",
+  "stream_context_create",
+  "curl_init",
+  "curl_exec",
+  "tcpclient",
+  "webclient",
+  "invoke-webrequest",
+  "invoke-restmethod",
 ];
 
 /** Always-egress Kiro tools. */
@@ -145,12 +165,16 @@ function hasScriptEgress(command: string): boolean {
         break;
       }
     }
-    if (!hasInterpreter) {
-      continue;
+    let runsInline = false;
+    if (hasInterpreter) {
+      const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
+      runsInline = tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS);
     }
-
-    const tokens = lower.split(/\s+/).filter((t) => t.length > 0);
-    if (!tokensIncludeFlag(tokens, SCRIPT_EVAL_FLAGS)) {
+    // python3 / py / ruby / perl / php / pwsh.exe / deno / bun (Q66).
+    if (!runsInline && INTERPRETER_HINT.test(lower) && lineRunsInlineInterpreter(line)) {
+      runsInline = true;
+    }
+    if (!runsInline) {
       continue;
     }
 
@@ -169,6 +193,78 @@ function hasScriptEgress(command: string): boolean {
     }
     if (hasEgress) {
       return true;
+    }
+  }
+  return false;
+}
+
+type InlineInterpreter = "python" | "ruby" | "perl" | "php" | "pwsh" | "deno" | "bun";
+
+/** Cheap substring pre-check so lines naming no interpreter skip the token scan. */
+const INTERPRETER_HINT = /py|ruby|perl|php|pwsh|powershell|deno|bun/;
+
+/** The interpreter a command token names (`C:\Python\python3.11.exe`, `pwsh.exe`), or null. */
+function interpreterOf(token: string): InlineInterpreter | null {
+  const base = (token.replace(/^[\s"'`(&]+/, "").split(/[\\/]/).pop() ?? "")
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  if (/^(?:python[w]?\d*(?:\.\d+)*|py)$/.test(base)) {
+    return "python";
+  }
+  if (/^ruby\d*(?:\.\d+)*$/.test(base)) {
+    return "ruby";
+  }
+  if (/^perl\d*(?:\.\d+)*$/.test(base)) {
+    return "perl";
+  }
+  if (/^php\d*(?:\.\d+)*$/.test(base)) {
+    return "php";
+  }
+  if (base === "pwsh" || base === "powershell") {
+    return "pwsh";
+  }
+  return base === "deno" || base === "bun" ? base : null;
+}
+
+/** Inline-code flag per interpreter. Combined short flags (`-ne`, `-pe`, `-lane`) count for ruby and perl. */
+const INLINE_FLAG: Record<Exclude<InlineInterpreter, "deno">, RegExp> = {
+  python: /^-[A-Za-z]*c$/,
+  ruby: /^-[acdilnpsSwWx0-9]*e$/,
+  perl: /^-[acfilnpstuwx0-9]*[eE]$/,
+  php: /^-r$/,
+  pwsh: /^-(?:c|command|e|ec|enc|encodedcommand)$/i,
+  bun: /^(?:-e|--eval|-p|--print)$/,
+};
+
+/**
+ * True when one line runs `python3 -c`, `ruby -e`, `perl -e/-E`, `php -r`,
+ * `pwsh -c/-Command`, `deno eval` or `bun -e/--eval` (Q66). The flag must come
+ * after the interpreter and before the next shell separator.
+ */
+function lineRunsInlineInterpreter(line: string): boolean {
+  const tokens = line.split(/\s+/).filter((t) => t.length > 0);
+  for (let i = 0; i < tokens.length; i++) {
+    const kind = interpreterOf(tokens[i] as string);
+    if (kind === null) {
+      continue;
+    }
+    for (let j = i + 1; j < tokens.length; j++) {
+      const tok = tokens[j] as string;
+      if (tok === "|" || tok === ";" || tok === "&&" || tok === "||") {
+        break;
+      }
+      if (kind === "deno") {
+        if (tok.startsWith("-")) {
+          continue;
+        }
+        if (tok === "eval") {
+          return true;
+        }
+        break;
+      }
+      if (INLINE_FLAG[kind].test(tok)) {
+        return true;
+      }
     }
   }
   return false;
