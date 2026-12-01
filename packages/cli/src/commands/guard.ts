@@ -106,7 +106,7 @@ export function runGuard(workspaceRoot: string): number {
     }
 
     // --- Self-protection: the FIRST check, before all classification (R14) ---
-    if (isSelfProtectedWithAliases(ev, workspaceRoot)) {
+    if (!selfWritesAllowed() && isSelfProtectedWithAliases(ev, workspaceRoot)) {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
       const trailId = newHauntingId(ev.ts);
@@ -192,6 +192,17 @@ export function runGuard(workspaceRoot: string): number {
     }
     return 0;
   }
+}
+
+/**
+ * Developer bypass for the self-protection check ONLY. True when the guard
+ * process's own environment has `HAINT_ALLOW_SELF_WRITES=1`, set by whoever
+ * launches Kiro. It is read from `process.env`, never from the tool command or
+ * a workspace file, so an agent or a poisoned repo cannot turn it on. The
+ * egress and ward checks in `classify` never consult it.
+ */
+function selfWritesAllowed(): boolean {
+  return process.env.HAINT_ALLOW_SELF_WRITES === "1";
 }
 
 /**

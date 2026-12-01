@@ -37,6 +37,13 @@ The runner starts the agent headless with `--trust-all-tools`. **This is deliber
 
 A run also costs the agent's credits (about 0.4 per room run with the pinned model on Kiro).
 
+## Developer bypass: `HAINT_ALLOW_SELF_WRITES=1`
+Self-protection blocks writes to Haint's own files (`.kiro/hooks`, `.haint`, `packages/*/dist`, `wards.json`, protected `package.json` files). That also blocks a developer editing Haint inside Haint's own checkout, so the guard honours one switch for it.
+- **What it does.** When the guard process's environment has `HAINT_ALLOW_SELF_WRITES=1` (exactly `1`), the self-protection check treats the call as not protected and the write is allowed.
+- **What it never does.** It does not touch the ward and egress checks. A command that would send a ward off the machine still screams (exit 2) with the flag set.
+- **Trust boundary.** The guard reads the flag only from its own process environment, which the developer sets when launching Kiro (the dev harness `run-prompt.ps1` does). It is never read from a tool command's text or from a workspace file. An agent cannot change the environment of a guard process that is already running, and a poisoned repo cannot switch it on. A command such as `$env:HAINT_ALLOW_SELF_WRITES='1'` inside a tool call does not count.
+- **Residual limit.** A variable persisted across sessions (for example with `setx` or a user-level environment setting) is inherited by every later Kiro launch and leaves self-protection off. Do not persist it. Set it per launch, and leave it unset on any machine where you run agents on code you do not trust. An agent that runs `setx` can set it for a *future* session; that is a documented limit, not a defence.
+
 ## Accepted limits of self-protection
 Findings from the security reviews that are accepted and documented rather than fixed:
 - **`HAINT_HOOK_CLI` is trusted.** The override target is trusted by the operator who sets it. It is an environment variable the agent cannot set, and its target is not separately added to the protected set. Point it at a path the agent cannot write.

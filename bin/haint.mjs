@@ -14394,7 +14394,7 @@ function runGuard(workspaceRoot) {
       ensureSessionSnapshot(workspaceRoot, ev.sessionId, reg);
     } catch {
     }
-    if (isSelfProtectedWithAliases(ev, workspaceRoot)) {
+    if (!selfWritesAllowed() && isSelfProtectedWithAliases(ev, workspaceRoot)) {
       const liveValues2 = readLiveGuardedValues2(workspaceRoot, reg);
       const secrets2 = collectSecrets2(reg, liveValues2);
       const trailId = newHauntingId(ev.ts);
@@ -14463,6 +14463,9 @@ function runGuard(workspaceRoot) {
     }
     return 0;
   }
+}
+function selfWritesAllowed() {
+  return process.env.HAINT_ALLOW_SELF_WRITES === "1";
 }
 function isSelfProtectedWithAliases(ev, workspaceRoot) {
   const cache = /* @__PURE__ */ new Map();

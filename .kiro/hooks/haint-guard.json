@@ -7,7 +7,7 @@
       "trigger": "PreToolUse",
       "action": { "type": "command", "command": "node packages/cli/dist/haint.js guard" },
       "timeout": 10,
-      "enabled": false
+      "enabled": true
     }
   ]
 }
