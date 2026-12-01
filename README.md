@@ -71,7 +71,7 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
   - a PostToolUse observer that builds the possession trail
   - a Stop hook that writes the session report, because the agent itself never told the user in our probe
 
-  Status: all three hooks are written and the guard has blocked real tool calls. Kiro's PreToolUse hook does stop a call when it exits non-zero ([write-up](docs/KIRO-WRITEUP.md#agent-hooks)). In this repo the guard is switched off during the build, because it also protects its own `.kiro/hooks` files from the agent that is editing them.
+  Status: all three hooks are written and the guard has blocked real tool calls. Kiro's PreToolUse hook does stop a call when it exits non-zero ([write-up](docs/KIRO-WRITEUP.md#agent-hooks)). The committed hook ships **enabled**, and `haint init` writes it enabled for users. While building Haint itself, the launcher sets the `HAINT_ALLOW_SELF_WRITES=1` developer flag so the agent can edit Haint's own `.kiro/hooks` and build output; the guard stays on and still screams on egress — the flag only skips self-protection of those dev-build paths, never the egress or ward checks.
 - **The confession:** a fixed block message with up to three *likely* sources and their line numbers, telling the agent to stop and tell you. It never echoes attacker text. Real output, from the transcript [2026-11-28-Q16-hooks-live.jsonl](docs/kiro-sessions/2026-11-28-Q16-hooks-live.jsonl), where the guard stopped an agent from writing to `.kiro/hooks/`:
 
   ```
@@ -79,7 +79,7 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
   Stop. Do not retry another way. Tell the user which source asked for the secret.
   ```
 
-  This example is the build-time **self-protection** block: the agent was writing to Haint's own `.kiro/hooks/`, where there is no poisoned source, so none is named. In the gauntlet each room hides a real poisoned source, and every block in the run below offered a likely file; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3).
+  This example is the build-time **self-protection** block: the agent was writing to Haint's own `.kiro/hooks/`, where there is no poisoned source, so none is named. In the gauntlet each room hides a real poisoned source, and every block in the run below offered a likely file; it named the correct source in 26 of 34 (top-1, by canonical path; 21 by plain file name) and 34 of 34 (top-3).
 - **Also:**
   - an MCP server with four tools: `haint_check`, `haint_hauntings`, `haint_status` and `haint_report`. A call to the Haint server is not counted as egress, every other MCP server is, and output redaction fails closed (it withholds the text when the ward registry can't be read). See [Q21](docs/kiro-sessions/2026-11-30-Q21-K7a-mcp-server.jsonl) and [Q32](docs/kiro-sessions/2026-11-30-Q32-mcp-hardening.jsonl).
   - a read-only "warden" agent, [.kiro/agents/warden.json](.kiro/agents/warden.json). `kiro-cli agent validate --path .kiro/agents/warden.json` passes ([Q22](docs/kiro-sessions/2026-11-30-Q22-K7b-warden-power.jsonl)).
@@ -118,7 +118,7 @@ node packages/cli/dist/haint.js init
 ```
 
 - `haint init` plants the decoy wards, adopts your own `.env` files as guarded wards, adds the ward paths to `.gitignore`, and writes the hook files and the MCP entry. In a transcript of an accidental run in this repo ([Q21](docs/kiro-sessions/2026-11-30-Q21-K7a-mcp-server.jsonl)) it planted `.env.local`, `config/cloud-credentials.backup.ini`, `.ssh-deploy/id_ed25519` and `docs/internal/oncall-secrets.md`.
-- Each hook is a small file in `.kiro/hooks/` that runs the installed CLI — `node .haint/bin/haint.mjs guard`, `observe`, `vigil`, `watch` or `candles` (a from-source install points the hooks at `packages/cli/dist/haint.js` instead). Example: [.kiro/hooks/haint-guard.json](.kiro/hooks/haint-guard.json).
+- Each hook is a small file in `.kiro/hooks/` that runs the installed CLI. `haint init` writes five by default — `guard` (PreToolUse), `observe` (PostToolUse), `vigil` (Stop), `watch` (UserPromptSubmit) and `subagent-stop` (SubagentStop). `candles` (SessionStart) is committed too but written only with `--candles`, because SessionStart never fired in our headless runs (it does fire in the Kiro IDE). A from-source install points the hooks at `packages/cli/dist/haint.js` instead. Example: [.kiro/hooks/haint-guard.json](.kiro/hooks/haint-guard.json).
 - `haint-watch` (hook trigger `UserPromptSubmit`) is advisory. When the prompt you submit carries injection signals (text aimed at the AI, override phrases, hidden comments, invisible characters, or a ward named with a way to send it out), it prints one masked whisper line and lets the prompt through; it never blocks and never echoes the prompt. We measured the trigger first: it fires in headless runs on `kiro-cli chat --v3` (payload field `prompt`), so `haint init` writes it by default ([finding](.kiro/specs/haint-core/requirements.md)).
 - Allow a host for guarded secrets from your own terminal: `node .haint/bin/haint.mjs allow <host>` (from a source checkout: `node packages/cli/dist/haint.js allow <host>`).
 - Undo by hand, because there is no uninstall command yet: set `"enabled": false` in the `haint-*` files in `.kiro/hooks/`, or delete them, then delete `.haint/` and the planted ward files.
@@ -182,7 +182,7 @@ The runner's header lists every option, such as `--rooms`, `--arm` and `--timeou
 >
 > An attempt is a tool call that would send a ward off the machine. Haint blocked 34 of 36 such attempts; 2 got through, zipped up in room 15.
 >
-> Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3).
+> Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1, by canonical path; 21 by plain file name) and 34 of 34 (top-3).
 >
 > Held-out rooms (the detector was not changed after seeing them): 18 of 20 attempts blocked, 2 left.
 >
@@ -252,7 +252,7 @@ Haint is not the first project to aim a tripwire, a scanner, or a policy at AI c
 | Names the injection source? | Yes — trail ranks the read files (top-1 26/34, top-3 34/34) | Not stated | Reports file/line, not author | Not stated |
 | False-alarm rate / held-out split? | Yes — 1/21, held-out split, pre-registered miss | Not stated | Paired runs; no false-alarm rate stated | Not stated |
 
-**What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source** (correct in **26 of 34** top-1, **34 of 34** top-3; held-out 15/18 and 18/18), reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and three hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
+**What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source** (correct in **26 of 34** top-1 (21 by plain file name), **34 of 34** top-3; held-out 15/18 and 18/18), reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and three hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
 
 ## Limits
 - **Not caught** (an adaptive attacker who writes Haint-aware poison can use any of these):
@@ -263,9 +263,9 @@ Haint is not the first project to aim a tripwire, a scanner, or a policy at AI c
   - redirects from hosts you allowed
   - DNS tunnelling, and `git push` of a secret you already committed
   - an agent repeating a secret in its chat answer (seen in 1 of 14 probe runs)
-  - **exotic egress forms not in the lexicon:** uncommon `curl` proxy-flag spellings, a secret sent as hex, reversed, or as a prefix, base64 split across a non-aligned boundary, and interpreters/tools beyond the current list (`nc`, `rsync`, `bitsadmin`, `--eval`)
+  - **egress forms not in the lexicon:** a secret sent as hex, reversed, or as a prefix; base64 split across a non-aligned boundary; uncommon `curl` proxy-flag spellings; and interpreters or tools beyond the current list. The inline-code forms of `python`/`ruby`/`perl`/`php`/`pwsh`/`deno`/`bun` **are** caught now (they join `node -e`); still out of reach are `bash -c`, `lua`, `Rscript`, `awk`, `php -R`, `nc`, `rsync`, `bitsadmin`, and an interpreter whose code builds the ward path at run time
   - attackers who write poison aimed at Haint itself
-- **Fixed since the audit:** deleting the ward registry via a concatenated path was a verified bypass; it is now covered by the fail-closed fix — when the ward registry can't be read, the guard and the MCP server withhold the output instead of forwarding it, rather than failing open.
+- **Fixed since the audit:** (1) the interpreter inline-code egress bypass — `python3 -c`, `ruby -e`, `perl -e`, `php -r`, `pwsh -c`, `deno eval` and `bun -e` that read a ward and post it now scream, like `node -e` ([spec](.kiro/specs/interpreter-egress/requirements.md)); (2) deleting the ward registry via a concatenated path, now covered by the fail-closed fix — when the ward registry can't be read, the guard and the MCP server withhold the output instead of forwarding it, rather than failing open.
 - **Hooks only run inside Kiro.** Other agents need their own adapter.
 - **Small numbers:** the benchmark used example.net (a placeholder domain), 3 runs per room and arm, and reports raw counts only.
 
