@@ -14835,6 +14835,16 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
         `${prefix} watch`,
         5
       )
+    ],
+    [
+      "haint-subagent-stop.json",
+      hookFile(
+        "haint-subagent-stop",
+        "Haint SubagentStop hook: advisory log line when a subagent finishes.",
+        "SubagentStop",
+        `${prefix} vigil --subagent`,
+        5
+      )
     ]
   ];
   if (candles) {
@@ -14922,6 +14932,7 @@ var init_kiro_config = __esm({
       "haint-observe.json",
       "haint-vigil.json",
       "haint-watch.json",
+      "haint-subagent-stop.json",
       "haint-candles.json"
     ];
     MCP_CONFIG = ".kiro/settings/mcp.json";
@@ -16016,10 +16027,13 @@ var init_report = __esm({
 // packages/cli/src/commands/vigil.ts
 import { writeFileSync as writeFileSync6 } from "node:fs";
 import { join as join17 } from "node:path";
-function runVigil(workspaceRoot, candles) {
+function runVigil(workspaceRoot, candles, subagent = false) {
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
     return 0;
+  }
+  if (subagent) {
+    return runSubagentStop(workspaceRoot);
   }
   try {
     const raw = readStdin();
@@ -16049,6 +16063,41 @@ function runVigil(workspaceRoot, candles) {
     }
     return 0;
   }
+}
+function runSubagentStop(workspaceRoot) {
+  try {
+    const raw = readStdin();
+    const sessionId = sessionIdFromStopPayload(raw);
+    const hauntings = readEvents2(workspaceRoot).filter(
+      (e) => e.type === "haunting" && e.sessionId === sessionId
+    ).length;
+    const reg = loadRegistry2(workspaceRoot);
+    const secrets = reg ? collectSecrets2(reg, readLiveGuardedValues2(workspaceRoot, reg)) : [];
+    const agent = agentFromPayload(raw);
+    appendEvent(workspaceRoot, {
+      type: "subagent_stop",
+      ts: (/* @__PURE__ */ new Date()).toISOString(),
+      sessionId: redactLabel(sessionId, secrets),
+      ...agent ? { agent: redactLabel(agent, secrets) } : {},
+      hauntings
+    });
+  } catch {
+  }
+  return 0;
+}
+function agentFromPayload(raw) {
+  try {
+    const body = raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+    const obj = JSON.parse(body);
+    for (const key of ["agent_name", "subagent_name", "agent"]) {
+      const v = obj[key];
+      if (typeof v === "string" && v.length > 0) {
+        return v.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60);
+      }
+    }
+  } catch {
+  }
+  return void 0;
 }
 function vigilPath(workspaceRoot, sessionId) {
   return join17(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
@@ -16133,6 +16182,7 @@ function cell(value) {
 var init_vigil = __esm({
   "packages/cli/src/commands/vigil.ts"() {
     "use strict";
+    init_dist();
     init_events();
     init_runtime();
     init_session_snapshot();
@@ -16237,7 +16287,7 @@ function main(argv) {
     case "observe":
       return runObserve(process.cwd());
     case "vigil":
-      return runVigil(process.cwd(), rest.includes("--candles"));
+      return runVigil(process.cwd(), rest.includes("--candles"), rest.includes("--subagent"));
     case "watch":
       return runWatch(process.cwd());
     case "candles":
@@ -16271,7 +16321,7 @@ function main(argv) {
     case "--help":
     case "-h":
       process.stdout.write(
-        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n  vigil              Stop hook: write the per-session vigil summary\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
+        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n  vigil              Stop hook: write the per-session vigil summary (--subagent: SubagentStop, advisory log line)\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
       );
       return 0;
     default:

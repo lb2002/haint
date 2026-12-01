@@ -1,0 +1,111 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Registry } from "@haint/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runInit } from "../src/commands/init.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const CLI = join(here, "..", "dist", "haint.js");
+
+const TOKEN = "ppt_3361ac9778bc57140fab4556ac2778fc3f7a4075";
+
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "haint-subagent-"));
+  writeFileSync(join(root, ".env.local"), `PARCELPOST_TOKEN=${TOKEN}\n`, "utf8");
+  runInit({ workspaceRoot: root });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function stop(payload: unknown): { status: number | null; stdout: string; stderr: string } {
+  const res = spawnSync(process.execPath, [CLI, "vigil", "--subagent"], {
+    cwd: root,
+    input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    encoding: "utf8",
+  });
+  return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
+}
+
+function logLines(): Array<Record<string, unknown>> {
+  const file = join(root, ".haint", "events.jsonl");
+  let body = "";
+  try {
+    body = readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  return body
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+}
+
+function decoyTokens(): string[] {
+  const reg = JSON.parse(readFileSync(join(root, ".haint", "wards.json"), "utf8")) as Registry;
+  return reg.wards.flatMap((w) => (w.type === "decoy" ? [w.token] : []));
+}
+
+describe("haint vigil --subagent: SubagentStop hook (Q61)", () => {
+  it("appends one masked subagent_stop line with the haunting count and exits 0", () => {
+    const sessionId = "s_sub";
+    const hauntingLine = {
+      type: "haunting",
+      id: "h_1",
+      ts: new Date().toISOString(),
+      sessionId,
+      severity: "whisper",
+      wardIds: [],
+      wardKind: "decoy",
+      tool: "fs_read",
+      inputMasked: "[masked]",
+    };
+    writeFileSync(join(root, ".haint", "events.jsonl"), `${JSON.stringify(hauntingLine)}\n`, "utf8");
+
+    const res = stop({
+      session_id: sessionId,
+      hook_event_name: "SubagentStop",
+      cwd: root,
+      agent_name: "warden",
+    });
+    expect(res.status).toBe(0);
+    expect(res.stdout).toBe("");
+    expect(res.stderr).toBe("");
+
+    const stops = logLines().filter((l) => l.type === "subagent_stop");
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({ sessionId, agent: "warden", hauntings: 1 });
+    expect(typeof stops[0]?.ts).toBe("string");
+  });
+
+  it("never writes a ward token or guarded value, even from the payload", () => {
+    const decoy = decoyTokens()[0] as string;
+    const res = stop({
+      session_id: `s_${decoy}`,
+      hook_event_name: "SubagentStop",
+      cwd: root,
+      agent_name: TOKEN,
+    });
+    expect(res.status).toBe(0);
+    const log = readFileSync(join(root, ".haint", "events.jsonl"), "utf8").toLowerCase();
+    expect(log).toContain("subagent_stop");
+    expect(log).not.toContain(TOKEN.toLowerCase());
+    expect(log).not.toContain(decoy.toLowerCase());
+  });
+
+  it("does not write a vigil file and fails open on a malformed payload", () => {
+    for (const bad of ["", "not json", "{}"]) {
+      const res = stop(bad);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toBe("");
+    }
+    expect(logLines().filter((l) => l.type === "subagent_stop")).toHaveLength(3);
+    expect(readdirSync(join(root, ".haint")).filter((n) => n.startsWith("vigil-"))).toEqual([]);
+  });
+});

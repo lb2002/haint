@@ -90,7 +90,23 @@ export interface AdapterErrorEvent {
   message: string;
 }
 
-export type EventRecord = ObservedEvent | HauntingEvent | GuardErrorEvent | AdapterErrorEvent;
+/** Advisory record written by the `SubagentStop` hook. Never carries tool input. */
+export interface SubagentStopEvent {
+  type: "subagent_stop";
+  ts: string;
+  sessionId: string;
+  /** Masked, length-capped agent name when the payload carries one. */
+  agent?: string;
+  /** Hauntings recorded for this session so far. */
+  hauntings: number;
+}
+
+export type EventRecord =
+  | ObservedEvent
+  | HauntingEvent
+  | GuardErrorEvent
+  | AdapterErrorEvent
+  | SubagentStopEvent;
 
 /** Absolute path of the append-only event log. */
 export function eventsPath(workspaceRoot: string): string {

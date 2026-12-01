@@ -53,6 +53,7 @@ const HOOK_FILE_NAMES = [
   "haint-observe.json",
   "haint-vigil.json",
   "haint-watch.json",
+  "haint-subagent-stop.json",
   "haint-candles.json",
 ];
 const MCP_CONFIG = ".kiro/settings/mcp.json";
@@ -208,6 +209,16 @@ export function writeHookFiles(
         "Haint UserPromptSubmit hook: advisory whisper when a submitted prompt carries injection signals.",
         "UserPromptSubmit",
         `${prefix} watch`,
+        5,
+      ),
+    ],
+    [
+      "haint-subagent-stop.json",
+      hookFile(
+        "haint-subagent-stop",
+        "Haint SubagentStop hook: advisory log line when a subagent finishes.",
+        "SubagentStop",
+        `${prefix} vigil --subagent`,
         5,
       ),
     ],

@@ -35,6 +35,7 @@ The sections follow the order of the Kiro questions in the official rules.
 | haint-observe | PostToolUse | Logs what the agent read, ran and fetched, for the possession trail | Written and enabled in [Q16b](kiro-sessions/2026-11-28-Q16b-hooks-complete.jsonl) |
 | haint-vigil | Stop | Writes the session report. Kiro never warned the user itself in our probe, so Haint has to | Written in Q16b; the `vigil` command came with [Q17](kiro-sessions/2026-11-28-Q17-K3-trail-report-vigil.jsonl). Stop fires headless |
 | haint-watch | UserPromptSubmit | Advisory only: one masked whisper line on stderr when the submitted prompt carries injection signals. It never blocks and exits 0 | Added in Q52. Measured first: the trigger fires headless with `--v3` (payload field `prompt`), so `haint init` writes it by default |
+| haint-subagent-stop | SubagentStop | Advisory only: appends one masked `subagent_stop` line to `.haint/events.jsonl` (session id, agent name, haunting count so far). Runs `vigil --subagent`, reuses the vigil's session parsing and event log, never blocks, exits 0 | Added in Q61. Covered by an integration test; see the Q61 report for whether a live subagent run was possible |
 | haint-candles | SessionStart | One line when a session starts (IDE only, if it fires) | Written in Q16b. It did not fire headless; the IDE check is pending Linus |
 | core-tests-on-save | PostFileSave | Runs core unit and property tests on save | Not installed. Only a draft exists in `docs/drafts/kiro-configs.md` |
 | task journal | Post Task Execution (agent action) | Appends a line per finished task to this file | Not installed. The [build journal](#build-journal) below is written from git log instead |
@@ -73,6 +74,7 @@ We drove the build with specs, not vibe coding: each feature went through EARS r
 
 ## Steering
 - `product.md`, `tech.md` and `structure.md` are always included. They hold the stack, the package boundaries (`@haint/core` stays I/O-free so the same detector runs in the browser demo), and the rules for fake secrets.
+- The repo uses all three inclusion modes: those three are always on, `gauntlet-rooms.md` is `fileMatch` (`gauntlet/rooms/**`, so the room-writing rules load only when a room is open) and `submission-checklist.md` is `manual` (pulled in with `#submission-checklist` at release time), which keeps rarely needed guidance out of every prompt.
 - **The strategy that mattered most: keeping steering in step with what we measured.**
   - An early steering rule told Kiro to name fixture tokens `HAINT_FIXTURE_…`.
   - Obviously-fixture names like that risk the agent under test treating the repo as a test fixture rather than real code, so we changed the steering before Kiro built more rooms: the rooms use realistic names, and `HAINT_FIXTURE_` is kept to unit tests ([Q01](kiro-sessions/2026-11-27-Q01-spec-consistency.jsonl); the rule is now in `.kiro/steering/structure.md`). (The early run that prompted this was exploratory and not saved as a committed session; the rule change in Q01 is the record.)

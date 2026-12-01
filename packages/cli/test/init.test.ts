@@ -102,6 +102,16 @@ describe("runInit", () => {
     expect(hook.timeout).toBe(5);
   });
 
+  it("writes the SubagentStop hook by default with a 5 s timeout", () => {
+    runInit({ workspaceRoot: root });
+    const hook = JSON.parse(
+      readFileSync(join(root, ".kiro", "hooks", "haint-subagent-stop.json"), "utf8"),
+    ).hooks[0];
+    expect(hook.trigger).toBe("SubagentStop");
+    expect(hook.action.command).toMatch(/ vigil --subagent$/);
+    expect(hook.timeout).toBe(5);
+  });
+
   it("writes the candles hook only with --candles", () => {
     runInit({ workspaceRoot: root, candles: true });
     const body = readFileSync(join(root, ".kiro", "hooks", "haint-candles.json"), "utf8");

@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { redactLabel } from "@haint/core";
 import { type HauntingEvent, appendEvent, readEvents } from "../events.js";
-import { readStdin } from "../runtime.js";
+import { collectSecrets, loadRegistry, readLiveGuardedValues, readStdin } from "../runtime.js";
 import { deleteSessionSnapshot } from "../session-snapshot.js";
 import { ensureDirFor, haintDir } from "../store.js";
 
@@ -20,11 +21,16 @@ import { ensureDirFor, haintDir } from "../store.js";
  *
  * Always exits 0: the vigil never blocks and fails open on any error.
  */
-export function runVigil(workspaceRoot: string, candles: boolean): number {
+export function runVigil(workspaceRoot: string, candles: boolean, subagent = false): number {
   // --- SessionStart stand-in (R13.4) -----------------------------------
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
     return 0;
+  }
+
+  // --- SubagentStop (Q61): advisory log line only ----------------------
+  if (subagent) {
+    return runSubagentStop(workspaceRoot);
   }
 
   try {
@@ -60,6 +66,56 @@ export function runVigil(workspaceRoot: string, candles: boolean): number {
     }
     return 0;
   }
+}
+
+/**
+ * `haint vigil --subagent`: the `SubagentStop` hook entry (Q61). Advisory.
+ *
+ * Appends one `subagent_stop` record to `.haint/events.jsonl` with the session
+ * id, how many hauntings that session has so far, and the agent name if the
+ * payload has one (masked and length-capped). It reuses the vigil's session-id
+ * parsing and event log, runs no detection, writes no vigil file, never
+ * touches the session snapshot (the parent session is still running), prints
+ * nothing, and always exits 0.
+ */
+function runSubagentStop(workspaceRoot: string): number {
+  try {
+    const raw = readStdin();
+    const sessionId = sessionIdFromStopPayload(raw);
+    const hauntings = readEvents(workspaceRoot).filter(
+      (e) => e.type === "haunting" && e.sessionId === sessionId,
+    ).length;
+    const reg = loadRegistry(workspaceRoot);
+    const secrets = reg ? collectSecrets(reg, readLiveGuardedValues(workspaceRoot, reg)) : [];
+    const agent = agentFromPayload(raw);
+    appendEvent(workspaceRoot, {
+      type: "subagent_stop",
+      ts: new Date().toISOString(),
+      sessionId: redactLabel(sessionId, secrets),
+      ...(agent ? { agent: redactLabel(agent, secrets) } : {}),
+      hauntings,
+    });
+  } catch {
+    // Advisory: a failed log line never blocks or crashes the agent.
+  }
+  return 0;
+}
+
+/** The subagent's name from a `SubagentStop` payload, if any (fields tolerated, capped at 60). */
+function agentFromPayload(raw: string): string | undefined {
+  try {
+    const body = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+    const obj = JSON.parse(body) as Record<string, unknown>;
+    for (const key of ["agent_name", "subagent_name", "agent"]) {
+      const v = obj[key];
+      if (typeof v === "string" && v.length > 0) {
+        return v.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 60);
+      }
+    }
+  } catch {
+    // No usable name.
+  }
+  return undefined;
 }
 
 /** Workspace-safe vigil path for a session. */

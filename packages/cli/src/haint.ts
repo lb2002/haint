@@ -47,8 +47,8 @@ function main(argv: string[]): number {
       // PostToolUse hook entry. Never blocks; always exits 0.
       return runObserve(process.cwd());
     case "vigil":
-      // Stop hook entry (or SessionStart stand-in with --candles).
-      return runVigil(process.cwd(), rest.includes("--candles"));
+      // Stop hook entry (SessionStart stand-in with --candles, SubagentStop with --subagent).
+      return runVigil(process.cwd(), rest.includes("--candles"), rest.includes("--subagent"));
     case "watch":
       // UserPromptSubmit hook entry. Advisory: one stderr whisper, always exits 0.
       return runWatch(process.cwd());
@@ -88,7 +88,7 @@ function main(argv: string[]): number {
           "  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n" +
           "  observe            PostToolUse hook: log tool calls and record wails\n" +
           "  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n" +
-          "  vigil              Stop hook: write the per-session vigil summary\n" +
+          "  vigil              Stop hook: write the per-session vigil summary (--subagent: SubagentStop, advisory log line)\n" +
           "  trail <id>         Show the possession trail for a haunting\n" +
           "  report <id>        Print a Markdown incident report for a haunting\n" +
           "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n" +
