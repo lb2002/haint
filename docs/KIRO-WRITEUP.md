@@ -143,7 +143,7 @@ The task-journal hook was not installed, so this is written from `git log`. Cred
 ## Who did what: a two-agent workflow, with Kiro as the builder
 | Work | Kiro | Claude Code (planner and reviewer) | Linus |
 |---|---|---|---|
-| Application code, gauntlet rooms, sink, runner, judge | **all of it** | two small demo-app fixes, in review (see *Proof that Kiro wrote the code*) | reviews and decides |
+| Application code, gauntlet rooms, sink, runner, judge | **all of it** | small review fixes, tests and tooling, in review (listed in PROVENANCE.md) | reviews and decides |
 | Specs | refinement and every later edit, in spec mode and normal mode | first drafts, review findings | approves the direction and the room list |
 | Steering | updates (queue Q01) | first drafts | |
 | Hook, MCP, agent and Power files | writes them | drafts, checked against the Kiro docs | imports the Power and runs PBT in the IDE |
@@ -162,4 +162,4 @@ The task-journal hook was not installed, so this is written from `git log`. Cred
   - It reported that the `vigil` and `candles` commands were missing instead of implementing them outside its scope.
   - It reported its own mistake of running `haint init` in the repo root and listed the cleanup.
 
-**Proof that Kiro wrote the code:** Kiro wrote all of Haint's feature code — every `kiro:` commit has its transcript in `docs/kiro-sessions/`. The only non-`kiro:` commits under `packages/`, `apps/`, `scripts/` or the gauntlet are two small review fixes Claude Code made to the Wake demo while verifying the built app (a CSS click-through fix so the hero copy didn't block the house's windows, and a one-line repo-URL constant), each a `fix:` commit noted in [docs/PROVENANCE.md](PROVENANCE.md). List every code commit with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms "gauntlet/*.mjs" "gauntlet/sink/*.mjs"`. No pre-existing code was used.
+**Proof that Kiro wrote the code:** Kiro wrote all of Haint's feature code — every `kiro:` commit has its transcript in `docs/kiro-sessions/`. The non-`kiro:` commits under `packages/`, `apps/`, `scripts/` or the gauntlet are a handful of small review fixes, tests and tooling Claude Code made while verifying the built app (each a `fix:` or `chore:` commit, listed in [docs/PROVENANCE.md](PROVENANCE.md)); the exact counts are in [facts.json](facts.json). List every code commit with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms gauntlet/sink`. No pre-existing code was used.
