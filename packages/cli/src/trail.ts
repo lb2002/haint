@@ -261,6 +261,7 @@ export function buildTrailForHaunting(
   workspaceRoot: string,
   sessionId: string,
   hauntingTs: string,
+  reg?: Registry,
 ): TrailEntry[] {
   const candidates: TrailCandidate[] = [];
   for (const rec of readEvents(workspaceRoot)) {
@@ -280,7 +281,11 @@ export function buildTrailForHaunting(
       ...(summary.line !== undefined ? { line: summary.line } : {}),
     });
   }
-  return buildTrail(candidates, { sessionId, ts: hauntingTs });
+  return buildTrail(
+    candidates,
+    { sessionId, ts: hauntingTs },
+    reg ? reg.wards.map((w) => w.path) : [],
+  );
 }
 
 /**

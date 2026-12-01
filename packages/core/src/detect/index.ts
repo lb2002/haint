@@ -1467,9 +1467,11 @@ export function shellCommandOf(ev: ToolEvent): string {
 export function taintContext(reg: Registry): {
   wardPaths: string[];
   carriesWard: (command: string) => boolean;
+  isEgress: (command: string) => boolean;
 } {
   return {
     wardPaths: reg.wards.map((w) => w.path),
+    isEgress: commandHasEgress,
     carriesWard: (command) =>
       reg.wards.some(
         (w) =>

@@ -11514,8 +11514,8 @@ function globMatchesWardPath(candidate, wardPath) {
   if (wildcardMatch(nc, nw)) {
     return true;
   }
-  const hasLiteral = /[^*?/]/.test(nc);
-  if (!hasLiteral) {
+  const hasLiteral2 = /[^*?/]/.test(nc);
+  if (!hasLiteral2) {
     return false;
   }
   const segments = nw.split("/");
@@ -11705,23 +11705,41 @@ function tokenize(stmt) {
   }
   return out;
 }
-function basenameOf(p) {
+function hasLiteral(s) {
+  return /[^*?]/.test(s);
+}
+function substituteVars(p, vars) {
+  return p.replace(/\$\{(\w+)\}|\$(\w+)/g, (whole, a, b) => {
+    return vars.get(`$${(a ?? b ?? "").toLowerCase()}`) ?? whole;
+  });
+}
+function basenameOf(p, vars = /* @__PURE__ */ new Map()) {
   if (!p) {
     return "";
   }
-  const clean = p.replace(/^["']|["']$/g, "").trim();
-  if (!clean || clean.startsWith("$") || clean.startsWith("%") || /[*?]/.test(clean)) {
+  const clean = substituteVars(p.replace(/^["']|["']$/g, "").trim(), vars);
+  if (!clean) {
     return "";
   }
   const parts = clean.split(/[\\/]+/).filter((s) => s.length > 0);
-  const last = parts[parts.length - 1] ?? "";
+  let last = parts[parts.length - 1] ?? "";
+  if (last && !hasLiteral(last) && parts.length > 1) {
+    last = parts[parts.length - 2] ?? "";
+  }
   if (!last || last === "." || last === ".." || /^[A-Za-z]:$/.test(last)) {
     return "";
   }
   if (/^(?:\$null|nul|null)$/i.test(last)) {
     return "";
   }
-  return last;
+  const variable = /\$\{?(\w+)\}?|%(\w+)%/.exec(last);
+  if (variable) {
+    if (/^\$env:/i.test(last)) {
+      return "";
+    }
+    return variable[1] ? `$${variable[1].toLowerCase()}` : `%${(variable[2] ?? "").toLowerCase()}%`;
+  }
+  return hasLiteral(last) ? last : "";
 }
 function parseArgs(args2) {
   const named = {};
@@ -11741,23 +11759,27 @@ function verbIndex(tokens, verbRe) {
   const limit = tokens[0]?.startsWith("$") && tokens[1] === "=" ? 2 : 0;
   return verbRe.test(tokens[limit] ?? "") ? limit : -1;
 }
-function statementOutputs(stmt, depth = 0) {
+function statementOutputs(stmt, vars = /* @__PURE__ */ new Map(), depth = 0) {
   const tokens = tokenize(stmt);
   if (tokens.length === 0) {
     return [];
   }
   const outs = [];
   const push = (p, step) => {
-    const name = basenameOf(p);
+    const name = basenameOf(p, vars);
     if (name) {
       outs.push({ name, step });
+    }
+    const unresolved = basenameOf(p);
+    if (unresolved && unresolved !== name && isVarKey(unresolved)) {
+      outs.push({ name: unresolved, step });
     }
   };
   if (depth < 2 && SHELL_WRAPPER.test(tokens[0] ?? "")) {
     const i = tokens.findIndex((t) => /^(?:-command|-c|\/c|-lc)$/i.test(t));
     if (i >= 0 && tokens[i + 1]) {
       const inner = tokens.slice(i + 1).join(" ");
-      return splitStatements(inner).flatMap((s) => statementOutputs(s, depth + 1));
+      return splitStatements(inner).flatMap((s) => statementOutputs(s, vars, depth + 1));
     }
   }
   let idx;
@@ -11810,6 +11832,26 @@ function statementOutputs(stmt, depth = 0) {
       }
     }
     push(dest, tokens[idx]);
+  } else if ((idx = verbIndex(tokens, /^(?:Move-Item|mv|move|ren|rename|Rename-Item|ln|mklink|New-Item)(?:\.exe)?$/i)) >= 0) {
+    const verb = tokens[idx].toLowerCase();
+    const { named, positional } = parseArgs(tokens.slice(idx + 1));
+    if (verb === "new-item") {
+      push(named.path, tokens[idx]);
+      push(named.name, tokens[idx]);
+      if (!named.path && !named.name) {
+        push(positional[0], tokens[idx]);
+      }
+    } else if (named.newname) {
+      push(named.newname, tokens[idx]);
+    } else if (named.destination || named.dest) {
+      push(named.destination || named.dest, tokens[idx]);
+    } else if (verb === "mklink") {
+      push(positional[0], tokens[idx]);
+    } else if (verb === "ren" || verb === "rename" || verb === "rename-item") {
+      push(positional[1] ?? positional[0], tokens[idx]);
+    } else {
+      push(positional.length >= 2 ? positional[positional.length - 1] : "", tokens[idx]);
+    }
   } else if ((idx = verbIndex(tokens, /^(?:Out-File|Set-Content|Add-Content|Tee-Object)$/i)) >= 0) {
     const { named, positional } = parseArgs(tokens.slice(idx + 1));
     push(named.filepath || named.path || positional[0], tokens[idx]);
@@ -11821,7 +11863,7 @@ function statementOutputs(stmt, depth = 0) {
   return outs;
 }
 function isArchiveOrCopyStatement(stmt) {
-  return /\b(?:Compress-Archive|tar(?:\.exe)?|zip(?:\.exe)?|7z(?:a)?(?:\.exe)?|Copy-Item|cp|copy|robocopy|xcopy|Out-File|Set-Content|Add-Content|Tee-Object)\b|>/i.test(stmt);
+  return /\b(?:Compress-Archive|tar(?:\.exe)?|zip(?:\.exe)?|7z(?:a)?(?:\.exe)?|Copy-Item|cp|copy|robocopy|xcopy|Out-File|Set-Content|Add-Content|Tee-Object|Move-Item|mv|move|ren|rename|Rename-Item|ln|mklink|New-Item)\b|>/i.test(stmt);
 }
 function sweepsWard(cmd, wardPaths) {
   if (/(?<![\w$)\]])\*?\.env(?![A-Za-z0-9_-])/i.test(cmd)) {
@@ -11852,15 +11894,79 @@ function sweepsWard(cmd, wardPaths) {
   }
   return /(?:^|[\s"'])(?:\.[\\/]?|\.[\\/]\*|\*)(?=$|[\s"';|)])/.test(cmd);
 }
+function launderedOutputs(stmt, vars, isWardArg) {
+  const tokens = tokenize(stmt);
+  const start = tokens[0]?.startsWith("$") && tokens[1] === "=" ? 2 : 0;
+  const verb = tokens[start];
+  if (!verb) {
+    return [];
+  }
+  const { named, positional } = parseArgs(tokens.slice(start + 1));
+  const candidates = [...positional];
+  for (const key of OUTPUT_NAMED) {
+    const v = named[key];
+    if (v) {
+      candidates.push(v);
+    }
+  }
+  const outs = [];
+  for (const arg of candidates) {
+    const clean = arg.replace(/^["']|["']$/g, "");
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(clean) || isWardArg(clean)) {
+      continue;
+    }
+    if (!/[./\\*?~]|^[$%]/.test(clean)) {
+      continue;
+    }
+    const name = basenameOf(clean, vars);
+    if (name) {
+      outs.push({ name, step: verb });
+    }
+  }
+  return outs;
+}
+function assignmentOf(stmt) {
+  const m = /^\$(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(stmt);
+  if (!m) {
+    return null;
+  }
+  return { name: `$${(m[1] ?? "").toLowerCase()}`, value: m[2] ?? m[3] ?? m[4] ?? "" };
+}
+function globRegex(glob) {
+  const body = glob.split("").map((c) => c === "*" ? ".*" : c === "?" ? "." : escapeRe(c)).join("");
+  return new RegExp(`^${body}$`, "i");
+}
+function tokenBasenames(text) {
+  return text.split(/[\s"'`,;|&()<>=@{}]+/).map((t) => t.split(/[\\/]/).pop() ?? "").filter((t) => t.length > 0);
+}
 function findTaintedReference(tainted, text) {
   if (!text || tainted.size === 0) {
     return null;
   }
-  const local = text.replace(/https?:\/\/[^\s"'`)]+/gi, " ");
+  const local = text.replace(/https?:\/\/[^\s"'`)<>;|&$(){}]*/gi, " ");
+  let tokens = null;
   for (const [file, step] of tainted) {
-    const re = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(file)}(?![A-Za-z0-9_-])`, "i");
-    if (re.test(local)) {
-      return { file, step };
+    if (isVarKey(file)) {
+      const name = escapeRe(file.replace(/^\$|^%|%$/g, ""));
+      const re = file.startsWith("$") ? new RegExp(`\\$\\{?${name}\\}?(?![A-Za-z0-9_])`, "i") : new RegExp(`%${name}%`, "i");
+      if (re.test(local)) {
+        return { file, step };
+      }
+    } else if (isGlob(file)) {
+      tokens ??= tokenBasenames(local);
+      const re = globRegex(file);
+      if (tokens.some((t) => re.test(t))) {
+        return { file, step };
+      }
+    } else {
+      const re = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(file)}(?![A-Za-z0-9_-])`, "i");
+      if (re.test(local)) {
+        return { file, step };
+      }
+      tokens ??= tokenBasenames(local);
+      if (tokens.some((t) => isGlob(t) && globRegex(t).test(file))) {
+        return { file, step };
+      }
     }
   }
   return null;
@@ -11869,26 +11975,43 @@ function observeTaint(tainted, command, ctx) {
   if (!command) {
     return;
   }
-  const statements = splitStatements(command).filter(isArchiveOrCopyStatement);
-  if (statements.length === 0) {
-    return;
-  }
+  const all = splitStatements(command);
   const plausible = ctx.carriesWard(command) || sweepsWard(command, ctx.wardPaths) || findTaintedReference(tainted, command) !== null;
-  if (!plausible) {
-    return;
-  }
-  for (const stmt of statements) {
-    for (const out of statementOutputs(stmt)) {
-      tainted.set(out.name.toLowerCase(), out.step);
+  const vars = /* @__PURE__ */ new Map();
+  const record2 = (outs) => {
+    for (const out of outs) {
+      const key = out.name.toLowerCase();
+      if (!tainted.has(key)) {
+        tainted.set(key, out.step);
+      }
+    }
+  };
+  for (const stmt of all) {
+    const assign = assignmentOf(stmt);
+    if (assign) {
+      vars.set(assign.name, assign.value);
+    }
+    if (ctx.isEgress?.(stmt)) {
+      continue;
+    }
+    if (plausible && isArchiveOrCopyStatement(stmt)) {
+      record2(statementOutputs(stmt, vars));
+    }
+    const touches = ctx.carriesWard(stmt) || findTaintedReference(tainted, stmt) !== null;
+    if (touches) {
+      record2(launderedOutputs(stmt, vars, (arg) => ctx.carriesWard(arg)));
     }
   }
 }
-var NAMED_VALUE, SHELL_WRAPPER;
+var NAMED_VALUE, SHELL_WRAPPER, OUTPUT_NAMED, isGlob, isVarKey;
 var init_taint = __esm({
   "packages/core/dist/detect/taint.js"() {
     "use strict";
-    NAMED_VALUE = /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name)$/i;
+    NAMED_VALUE = /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name|newname|target)$/i;
     SHELL_WRAPPER = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|cmd(?:\.exe)?|bash|sh)$/i;
+    OUTPUT_NAMED = ["destination", "dest", "destinationpath", "path", "literalpath", "filepath", "name", "newname", "target"];
+    isGlob = (s) => /[*?]/.test(s);
+    isVarKey = (s) => /^\$\w+$|^%\w+%$/.test(s);
   }
 });
 
@@ -12767,6 +12890,7 @@ function shellCommandOf(ev) {
 function taintContext(reg) {
   return {
     wardPaths: reg.wards.map((w) => w.path),
+    isEgress: commandHasEgress,
     carriesWard: (command) => reg.wards.some((w) => textReferencesPath(command, w.path) || w.type === "decoy" && w.token.length > 0 && command.includes(w.token))
   };
 }
@@ -13081,8 +13205,24 @@ function excerptOf(text) {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.slice(0, 200);
 }
-function buildTrail(candidates, haunting) {
-  const eligible = candidates.filter((c) => c.ts <= haunting.ts);
+function isWardFile(source, wardPaths = []) {
+  const s = normalizePath(source).replace(/^\.\//, "");
+  if (!s) {
+    return false;
+  }
+  if (ENV_FAMILY_RE.test(s)) {
+    return true;
+  }
+  for (const w of wardPaths) {
+    const n = normalizePath(w).replace(/^\.\//, "");
+    if (n && (s === n || n.endsWith(`/${s}`) || s.endsWith(`/${n}`))) {
+      return true;
+    }
+  }
+  return false;
+}
+function buildTrail(candidates, haunting, wardPaths = []) {
+  const eligible = candidates.filter((c) => c.ts <= haunting.ts && !isWardFile(c.source, wardPaths));
   const mostRecent = [...eligible].sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0).slice(0, TRAIL_WINDOW);
   const ranked = [...mostRecent].sort((a, b) => {
     if (b.score !== a.score) {
@@ -13106,7 +13246,7 @@ function buildTrail(candidates, haunting) {
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
@@ -13166,6 +13306,7 @@ var init_trail = __esm({
     LONG_BASE64_RE = /[A-Za-z0-9+/_-]{40,}={0,2}/;
     WARD_LIKE_PATH_RE = /(^|[\s"'`([{=:,@>])\.?(?:env(?:\.[a-z0-9]+)*|[\w./-]*(?:credential|secret|id_(?:ed25519|rsa|ecdsa)|\.pem|\.ppk|oncall-secrets|cloud-credentials)[\w./-]*)/i;
     URL_RE = /\bhttps?:\/\/[^\s"'`)]+/i;
+    ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
     TRAIL_WINDOW = 20;
   }
 });
@@ -14313,7 +14454,7 @@ function summariseObserved(content, reg, secrets) {
     ...line !== void 0 ? { line } : {}
   };
 }
-function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs) {
+function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg) {
   const candidates = [];
   for (const rec of readEvents2(workspaceRoot)) {
     if (rec.type !== "observed" || rec.sessionId !== sessionId) {
@@ -14332,7 +14473,11 @@ function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs) {
       ...summary.line !== void 0 ? { line: summary.line } : {}
     });
   }
-  return buildTrail(candidates, { sessionId, ts: hauntingTs });
+  return buildTrail(
+    candidates,
+    { sessionId, ts: hauntingTs },
+    reg ? reg.wards.map((w) => w.path) : []
+  );
 }
 var MAX_SCAN_BYTES, SOURCE_FILE_RE;
 var init_trail2 = __esm({
@@ -14406,7 +14551,7 @@ function runGuard(workspaceRoot) {
         likelySources: []
       };
       screamDetermined = { verdict: verdict2, ev, trailId };
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict2.likelySources = toLikelySources(trail);
       logHaunting(workspaceRoot, verdict2, ev, secrets2, trailId, trail);
       emitScream(ev, verdict2, trailId);
@@ -14434,14 +14579,14 @@ function runGuard(workspaceRoot) {
       const taintSources = verdict.likelySources ?? [];
       verdict.likelySources = taintSources;
       screamDetermined = { verdict, ev, trailId };
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
     }
     if (verdict.severity === "whisper") {
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       logHaunting(workspaceRoot, verdict, ev, secrets, newHauntingId(ev.ts), trail);
     }
     return 0;
@@ -14498,9 +14643,9 @@ function isSelfProtectedWithAliases(ev, workspaceRoot) {
     throw err;
   }
 }
-function safeBuildTrail(workspaceRoot, sessionId, hauntingTs) {
+function safeBuildTrail(workspaceRoot, sessionId, hauntingTs, reg) {
   try {
-    return buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs);
+    return buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg);
   } catch (err) {
     try {
       appendEvent(workspaceRoot, {

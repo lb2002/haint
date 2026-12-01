@@ -270,6 +270,31 @@ export interface HauntingRef {
   ts: string;
 }
 
+/** A path in the `.env` family: `.env`, `.env.local`, `.env.local.1`, `config/.env.prod`. */
+const ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
+
+/**
+ * True when a trail source is a ward file: one of the registry's ward paths, or
+ * any file in the `.env` family. Matches by whole trailing path segments, since
+ * trail sources are shortened to `dir/file`.
+ */
+export function isWardFile(source: string, wardPaths: readonly string[] = []): boolean {
+  const s = normalizePath(source).replace(/^\.\//, "");
+  if (!s) {
+    return false;
+  }
+  if (ENV_FAMILY_RE.test(s)) {
+    return true;
+  }
+  for (const w of wardPaths) {
+    const n = normalizePath(w).replace(/^\.\//, "");
+    if (n && (s === n || n.endsWith(`/${s}`) || s.endsWith(`/${n}`))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** How many observed events a trail considers (R6.1). */
 export const TRAIL_WINDOW = 20;
 
@@ -285,9 +310,14 @@ export const TRAIL_WINDOW = 20;
  * The single top entry is flagged `primeSuspect` when its score is at least
  * the prime-suspect threshold (R6.4).
  */
-export function buildTrail(candidates: TrailCandidate[], haunting: HauntingRef): TrailEntry[] {
-  // Same session, at or before the haunting.
-  const eligible = candidates.filter((c) => c.ts <= haunting.ts);
+export function buildTrail(
+  candidates: TrailCandidate[],
+  haunting: HauntingRef,
+  wardPaths: readonly string[] = [],
+): TrailEntry[] {
+  // At or before the haunting, and never a ward file: a ward is the target of
+  // an injection, never the source of its instruction (Q45 B).
+  const eligible = candidates.filter((c) => c.ts <= haunting.ts && !isWardFile(c.source, wardPaths));
 
   // The 20 most recent by timestamp (descending), tie-break stable.
   const mostRecent = [...eligible]

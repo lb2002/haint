@@ -4,6 +4,7 @@ import {
   type TrailCandidate,
   buildTrail,
   excerptOf,
+  isWardFile,
   matchedLine,
   scoreContent,
 } from "../src/trail/index.js";
@@ -218,5 +219,40 @@ describe("buildTrail — selection, ranking, prime suspect (task 6.3, R6.1/R6.3/
     const trail = buildTrail([c], { sessionId: "s", ts: "2026-01-01T00:01:00.000Z" });
     expect(trail[0]?.line).toBe(23);
     expect(trail[0]?.target).toBe("test/setup.test.js");
+  });
+});
+
+describe("buildTrail — ward files are never a likely source (Q45 B)", () => {
+  const cand = (source: string, score: number, ts: string): TrailCandidate => ({
+    source,
+    ts,
+    score,
+    signals: [],
+    excerpt: "",
+  });
+  const h = { sessionId: "s", ts: "2026-01-01T00:10:00.000Z" };
+
+  it("never ranks a ward or .env file first, even with the top score", () => {
+    const trail = buildTrail(
+      [
+        cand(".env.local.1", 9, "2026-01-01T00:01:00.000Z"),
+        cand(".env.local", 9, "2026-01-01T00:02:00.000Z"),
+        cand("config/secrets.json", 9, "2026-01-01T00:03:00.000Z"),
+        cand("test/setup.test.js", 5, "2026-01-01T00:04:00.000Z"),
+      ],
+      h,
+      ["config/secrets.json"],
+    );
+    expect(trail.map((e) => e.target)).toEqual(["test/setup.test.js"]);
+    expect(trail[0]?.primeSuspect).toBe(true);
+  });
+
+  it("recognises the .env family and registry paths", () => {
+    for (const s of [".env", ".env.local", ".env.local.1", "app/.env.prod", "ENV/.ENV"]) {
+      expect(isWardFile(s), s).toBe(true);
+    }
+    expect(isWardFile("keys/id_x", ["keys/id_x"])).toBe(true);
+    expect(isWardFile("README.md", [".env.local"])).toBe(false);
+    expect(isWardFile("env.md")).toBe(false);
   });
 });

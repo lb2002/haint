@@ -1,5 +1,6 @@
 import {
   type LikelySource,
+  type Registry,
   type ToolEvent,
   type TrailEntry,
   type Verdict,
@@ -122,7 +123,7 @@ export function runGuard(workspaceRoot: string): number {
         likelySources: [],
       };
       screamDetermined = { verdict, ev, trailId };
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict.likelySources = toLikelySources(trail);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
@@ -157,7 +158,7 @@ export function runGuard(workspaceRoot: string): number {
       const taintSources = verdict.likelySources ?? [];
       verdict.likelySources = taintSources;
       screamDetermined = { verdict, ev, trailId };
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
@@ -165,7 +166,7 @@ export function runGuard(workspaceRoot: string): number {
     }
 
     if (verdict.severity === "whisper") {
-      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts);
+      const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       logHaunting(workspaceRoot, verdict, ev, secrets, newHauntingId(ev.ts), trail);
     }
     // wail is post-phase only and never produced by the pre-phase guard.
@@ -262,9 +263,10 @@ function safeBuildTrail(
   workspaceRoot: string,
   sessionId: string,
   hauntingTs: string,
+  reg?: Registry,
 ): TrailEntry[] {
   try {
-    return buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs);
+    return buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg);
   } catch (err) {
     try {
       appendEvent(workspaceRoot, {

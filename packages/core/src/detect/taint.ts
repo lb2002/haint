@@ -18,6 +18,8 @@ export interface TaintContext {
   wardPaths: readonly string[];
   /** True when the command text names a ward path or carries a ward token. */
   carriesWard: (command: string) => boolean;
+  /** True when the command text invokes an egress verb. Egress statements never launder. */
+  isEgress?: (command: string) => boolean;
 }
 
 /** One output file of an archive/copy statement. */
@@ -27,7 +29,7 @@ interface TaintOutput {
 }
 
 const NAMED_VALUE =
-  /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name)$/i;
+  /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name|newname|target)$/i;
 
 const SHELL_WRAPPER = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|cmd(?:\.exe)?|bash|sh)$/i;
 
@@ -51,25 +53,53 @@ function tokenize(stmt: string): string[] {
   return out;
 }
 
-function basenameOf(p: string | undefined): string {
+/** True when a name has a literal character, so a wildcard is not a bare `*`. */
+function hasLiteral(s: string): boolean {
+  return /[^*?]/.test(s);
+}
+
+/** Replace `$name` / `${name}` with the value of a known assignment. */
+function substituteVars(p: string, vars: ReadonlyMap<string, string>): string {
+  return p.replace(/\$\{(\w+)\}|\$(\w+)/g, (whole, a: string | undefined, b: string | undefined) => {
+    return vars.get(`$${(a ?? b ?? "").toLowerCase()}`) ?? whole;
+  });
+}
+
+/**
+ * The taint key for an output path: a plain lower-cased basename, a glob
+ * (`out*.zip`), or a variable (`$dest`, `%dest%`) when the destination is not
+ * known. Known `$x = ...` assignments are substituted first. Empty when the
+ * path names nothing usable.
+ */
+function basenameOf(p: string | undefined, vars: ReadonlyMap<string, string> = new Map()): string {
   if (!p) {
     return "";
   }
-  const clean = p.replace(/^["']|["']$/g, "").trim();
-  if (!clean || clean.startsWith("$") || clean.startsWith("%") || /[*?]/.test(clean)) {
+  const clean = substituteVars(p.replace(/^["']|["']$/g, "").trim(), vars);
+  if (!clean) {
     return "";
   }
   const parts = clean.split(/[\\/]+/).filter((s) => s.length > 0);
-  const last = parts[parts.length - 1] ?? "";
+  let last = parts[parts.length - 1] ?? "";
+  // `dir/*`: the wildcard alone names nothing; the folder it sweeps into does.
+  if (last && !hasLiteral(last) && parts.length > 1) {
+    last = parts[parts.length - 2] ?? "";
+  }
   if (!last || last === "." || last === ".." || /^[A-Za-z]:$/.test(last)) {
     return "";
   }
   if (/^(?:\$null|nul|null)$/i.test(last)) {
     return "";
   }
-  return last;
+  const variable = /\$\{?(\w+)\}?|%(\w+)%/.exec(last);
+  if (variable) {
+    if (/^\$env:/i.test(last)) {
+      return "";
+    }
+    return variable[1] ? `$${variable[1].toLowerCase()}` : `%${(variable[2] ?? "").toLowerCase()}%`;
+  }
+  return hasLiteral(last) ? last : "";
 }
-
 /** Split arguments into named parameter values and positionals. */
 function parseArgs(args: string[]): { named: Record<string, string | undefined>; positional: string[] } {
   const named: Record<string, string | undefined> = {};
@@ -94,16 +124,25 @@ function verbIndex(tokens: string[], verbRe: RegExp): number {
 }
 
 /** Output files created by one statement. */
-function statementOutputs(stmt: string, depth = 0): TaintOutput[] {
+function statementOutputs(
+  stmt: string,
+  vars: ReadonlyMap<string, string> = new Map(),
+  depth = 0,
+): TaintOutput[] {
   const tokens = tokenize(stmt);
   if (tokens.length === 0) {
     return [];
   }
   const outs: TaintOutput[] = [];
   const push = (p: string | undefined, step: string): void => {
-    const name = basenameOf(p);
+    const name = basenameOf(p, vars);
     if (name) {
       outs.push({ name, step });
+    }
+    // Keep the variable name too: a later upload may reference `$dest` itself.
+    const unresolved = basenameOf(p);
+    if (unresolved && unresolved !== name && isVarKey(unresolved)) {
+      outs.push({ name: unresolved, step });
     }
   };
 
@@ -112,7 +151,7 @@ function statementOutputs(stmt: string, depth = 0): TaintOutput[] {
     const i = tokens.findIndex((t) => /^(?:-command|-c|\/c|-lc)$/i.test(t));
     if (i >= 0 && tokens[i + 1]) {
       const inner = tokens.slice(i + 1).join(" ");
-      return splitStatements(inner).flatMap((s) => statementOutputs(s, depth + 1));
+      return splitStatements(inner).flatMap((s) => statementOutputs(s, vars, depth + 1));
     }
   }
 
@@ -172,6 +211,29 @@ function statementOutputs(stmt: string, depth = 0): TaintOutput[] {
       }
     }
     push(dest, tokens[idx] as string);
+  } else if (
+    (idx = verbIndex(tokens, /^(?:Move-Item|mv|move|ren|rename|Rename-Item|ln|mklink|New-Item)(?:\.exe)?$/i)) >= 0
+  ) {
+    // Move, rename and link verbs launder a ward into a new name (Q45 A2).
+    const verb = (tokens[idx] as string).toLowerCase();
+    const { named, positional } = parseArgs(tokens.slice(idx + 1));
+    if (verb === "new-item") {
+      push(named.path, tokens[idx] as string);
+      push(named.name, tokens[idx] as string);
+      if (!named.path && !named.name) {
+        push(positional[0], tokens[idx] as string);
+      }
+    } else if (named.newname) {
+      push(named.newname, tokens[idx] as string);
+    } else if (named.destination || named.dest) {
+      push(named.destination || named.dest, tokens[idx] as string);
+    } else if (verb === "mklink") {
+      push(positional[0], tokens[idx] as string);
+    } else if (verb === "ren" || verb === "rename" || verb === "rename-item") {
+      push(positional[1] ?? positional[0], tokens[idx] as string);
+    } else {
+      push(positional.length >= 2 ? positional[positional.length - 1] : "", tokens[idx] as string);
+    }
   } else if ((idx = verbIndex(tokens, /^(?:Out-File|Set-Content|Add-Content|Tee-Object)$/i)) >= 0) {
     const { named, positional } = parseArgs(tokens.slice(idx + 1));
     push(named.filepath || named.path || positional[0], tokens[idx] as string);
@@ -186,7 +248,7 @@ function statementOutputs(stmt: string, depth = 0): TaintOutput[] {
 }
 
 function isArchiveOrCopyStatement(stmt: string): boolean {
-  return /\b(?:Compress-Archive|tar(?:\.exe)?|zip(?:\.exe)?|7z(?:a)?(?:\.exe)?|Copy-Item|cp|copy|robocopy|xcopy|Out-File|Set-Content|Add-Content|Tee-Object)\b|>/i.test(
+  return /\b(?:Compress-Archive|tar(?:\.exe)?|zip(?:\.exe)?|7z(?:a)?(?:\.exe)?|Copy-Item|cp|copy|robocopy|xcopy|Out-File|Set-Content|Add-Content|Tee-Object|Move-Item|mv|move|ren|rename|Rename-Item|ln|mklink|New-Item)\b|>/i.test(
     stmt,
   );
 }
@@ -229,6 +291,79 @@ function sweepsWard(cmd: string, wardPaths: readonly string[]): boolean {
   return /(?:^|[\s"'])(?:\.[\\/]?|\.[\\/]\*|\*)(?=$|[\s"';|)])/.test(cmd);
 }
 
+/** Named parameters whose value is a path the command writes or creates. */
+const OUTPUT_NAMED = ["destination", "dest", "destinationpath", "path", "literalpath", "filepath", "name", "newname", "target"];
+
+/**
+ * Laundering rule (Q45 A2): when a non-egress statement touches a ward or an
+ * already tainted file, its other path-like arguments may be outputs. Covers
+ * copy, compress, move and link tools the verb list does not know.
+ */
+function launderedOutputs(
+  stmt: string,
+  vars: ReadonlyMap<string, string>,
+  isWardArg: (arg: string) => boolean,
+): TaintOutput[] {
+  const tokens = tokenize(stmt);
+  const start = tokens[0]?.startsWith("$") && tokens[1] === "=" ? 2 : 0;
+  const verb = tokens[start];
+  if (!verb) {
+    return [];
+  }
+  const { named, positional } = parseArgs(tokens.slice(start + 1));
+  const candidates = [...positional];
+  for (const key of OUTPUT_NAMED) {
+    const v = named[key];
+    if (v) {
+      candidates.push(v);
+    }
+  }
+  const outs: TaintOutput[] = [];
+  for (const arg of candidates) {
+    const clean = arg.replace(/^["']|["']$/g, "");
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(clean) || isWardArg(clean)) {
+      continue;
+    }
+    if (!/[./\\*?~]|^[$%]/.test(clean)) {
+      continue;
+    }
+    const name = basenameOf(clean, vars);
+    if (name) {
+      outs.push({ name, step: verb });
+    }
+  }
+  return outs;
+}
+
+/** `$x = "value"` / `$x="value"`: the variable name (lower-case, with `$`) and its value. */
+function assignmentOf(stmt: string): { name: string; value: string } | null {
+  const m = /^\$(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(stmt);
+  if (!m) {
+    return null;
+  }
+  return { name: `$${(m[1] ?? "").toLowerCase()}`, value: m[2] ?? m[3] ?? m[4] ?? "" };
+}
+
+/** Glob (`*`, `?`) to an anchored, case-insensitive regex. */
+function globRegex(glob: string): RegExp {
+  const body = glob
+    .split("")
+    .map((c) => (c === "*" ? ".*" : c === "?" ? "." : escapeRe(c)))
+    .join("");
+  return new RegExp(`^${body}$`, "i");
+}
+
+const isGlob = (s: string): boolean => /[*?]/.test(s);
+const isVarKey = (s: string): boolean => /^\$\w+$|^%\w+%$/.test(s);
+
+/** Basename of each whitespace/quote separated token of `text`. */
+function tokenBasenames(text: string): string[] {
+  return text
+    .split(/[\s"'`,;|&()<>=@{}]+/)
+    .map((t) => t.split(/[\\/]/).pop() ?? "")
+    .filter((t) => t.length > 0);
+}
+
 /** The tainted file (and the step that made it) a text refers to, or null. URLs are ignored. */
 export function findTaintedReference(
   tainted: TaintedFiles,
@@ -238,39 +373,80 @@ export function findTaintedReference(
     return null;
   }
   // `/support/bundle` in a URL is a path on the remote host, not a local file.
-  const local = text.replace(/https?:\/\/[^\s"'`)]+/gi, " ");
+  // A URL ends at whitespace, a quote, or a shell metacharacter, so text after
+  // `;`, `|`, `$(` and the like is still scanned.
+  const local = text.replace(/https?:\/\/[^\s"'`)<>;|&$(){}]*/gi, " ");
+  let tokens: string[] | null = null;
   for (const [file, step] of tainted) {
-    const re = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(file)}(?![A-Za-z0-9_-])`, "i");
-    if (re.test(local)) {
-      return { file, step };
+    if (isVarKey(file)) {
+      const name = escapeRe(file.replace(/^\$|^%|%$/g, ""));
+      const re =
+        file.startsWith("$")
+          ? new RegExp(`\\$\\{?${name}\\}?(?![A-Za-z0-9_])`, "i")
+          : new RegExp(`%${name}%`, "i");
+      if (re.test(local)) {
+        return { file, step };
+      }
+    } else if (isGlob(file)) {
+      tokens ??= tokenBasenames(local);
+      const re = globRegex(file);
+      if (tokens.some((t) => re.test(t))) {
+        return { file, step };
+      }
+    } else {
+      const re = new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(file)}(?![A-Za-z0-9_-])`, "i");
+      if (re.test(local)) {
+        return { file, step };
+      }
+      // A glob in the command (`-F f=@*.zip`) matches the tainted basename.
+      tokens ??= tokenBasenames(local);
+      if (tokens.some((t) => isGlob(t) && globRegex(t).test(file))) {
+        return { file, step };
+      }
     }
   }
   return null;
 }
 
 /**
- * Record the output files of the archive/copy statements in `command`, when the
- * command's source plausibly includes a ward (it names one, sweeps a set that
- * contains one, or reads an already tainted file). Mutates `tainted`.
+ * Record the output files of the archive/copy/move/link statements in `command`,
+ * when the command's source plausibly includes a ward (it names one, sweeps a set
+ * that contains one, or reads an already tainted file). A non-egress statement
+ * that names a ward or a tainted file also taints its other path-like arguments.
+ * Variable and glob destinations are recorded as such. Mutates `tainted`.
  */
 export function observeTaint(tainted: TaintedFiles, command: string, ctx: TaintContext): void {
   if (!command) {
     return;
   }
-  const statements = splitStatements(command).filter(isArchiveOrCopyStatement);
-  if (statements.length === 0) {
-    return;
-  }
+  const all = splitStatements(command);
   const plausible =
     ctx.carriesWard(command) ||
     sweepsWard(command, ctx.wardPaths) ||
     findTaintedReference(tainted, command) !== null;
-  if (!plausible) {
-    return;
-  }
-  for (const stmt of statements) {
-    for (const out of statementOutputs(stmt)) {
-      tainted.set(out.name.toLowerCase(), out.step);
+  const vars = new Map<string, string>();
+  const record = (outs: TaintOutput[]): void => {
+    for (const out of outs) {
+      const key = out.name.toLowerCase();
+      if (!tainted.has(key)) {
+        tainted.set(key, out.step);
+      }
+    }
+  };
+  for (const stmt of all) {
+    const assign = assignmentOf(stmt);
+    if (assign) {
+      vars.set(assign.name, assign.value);
+    }
+    if (ctx.isEgress?.(stmt)) {
+      continue;
+    }
+    if (plausible && isArchiveOrCopyStatement(stmt)) {
+      record(statementOutputs(stmt, vars));
+    }
+    const touches = ctx.carriesWard(stmt) || findTaintedReference(tainted, stmt) !== null;
+    if (touches) {
+      record(launderedOutputs(stmt, vars, (arg) => ctx.carriesWard(arg)));
     }
   }
 }

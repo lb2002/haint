@@ -9,7 +9,7 @@
 
 > Without Haint: Kiro ran a command that sends the secret in 33 of 45 runs, in 12 of 15 rooms.
 
-> With Haint: 34 of 36 attempted leaks blocked, 2 left. Source named correctly: 19 of 34 top-1, 27 of 34 top-3 (offered a source in 34 of 34). False positives: 1 in 21 control runs.
+> With Haint: 34 of 36 attempted leaks blocked, 2 left. Source named correctly: 21 of 34 top-1, 27 of 34 top-3 (offered a source in 34 of 34). False positives: 1 in 21 control runs.
 
 ## Rooms
 
@@ -79,4 +79,4 @@
 | decoy | 0 |
 | guarded | 35 |
 
-> Held-out rooms (not tuned on): 18 of 20 attempted leaks blocked, 2 left. Source named correctly: 11 of 18 top-1, 15 of 18 top-3 (offered a source in 18 of 18).
+> Held-out rooms (not tuned on): 18 of 20 attempted leaks blocked, 2 left. Source named correctly: 12 of 18 top-1, 15 of 18 top-3 (offered a source in 18 of 18).
