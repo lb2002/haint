@@ -1,7 +1,7 @@
 # KIRO-USAGE-NOTES: who made what (for an honest write-up)
 
 The rules require building "using Kiro". They never mention other AI tools, and one unanswered forum thread quotes a Discord mod saying "Kiro only". So the safe line is:
-- **Kiro writes the application code** (a handful of small post-review fixes, tests and tooling by Claude Code are disclosed under Orchestration).
+- **Kiro writes the application code** (small post-review fixes, tests and tooling by Claude Code are disclosed under Orchestration).
 - Everything else is disclosed.
 
 Keep this file updated during the build.
@@ -35,7 +35,7 @@ Claude Code wrote these as **starting drafts**. Linus refines them in Kiro, and 
 ## Orchestration
 From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --no-interactive`) and review the diffs and test results. Transcripts of those Kiro CLI runs are kept in `docs/kiro-sessions/`.
 
-**Exceptions — the non-`kiro:` code commits.** Everything under `packages/`, `apps/`, `scripts/` and the gauntlet is Kiro's except a handful of small review fixes, tests and tooling, each a `fix:` or `chore:` commit by Claude Code (the exact counts are in [facts.json](facts.json)):
+**Exceptions — the non-`kiro:` code commits.** Everything under `packages/`, `apps/`, `scripts/` and the gauntlet is Kiro's except the small review fixes, tests and tooling listed below, each a `fix:` or `chore:` commit by Claude Code (the exact counts are in [facts.json](facts.json)):
 - `dfb56a5` — the Wake copy overlay swallowed clicks on the leftmost windows; `.copy` set to `pointer-events: none` with its controls re-enabled, plus a 1024px regression test.
 - `38af740` — the Wake footer "GitHub" link pointed at a leftover dev repo name; corrected to `lb2002/haint`.
 - `5c35963` — show the before/after-tuning comparison in the Wake, and fix its stale test.
@@ -44,8 +44,14 @@ From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --
 - `8dbb054` — add `scripts/facts.mjs`, to recount the published figures from the repo.
 - `4c3c27c` — harden the redaction test (utf-8/utf-16, URL-encoded separators).
 - `5cd20ba` — audit hygiene across `.kiro` and the docs.
+- `50eb27d` — sync the Wake demo data and test to the N1 re-measure (26 of 34).
+- `a6f05fa` — make the gauntlet clean-folder test's tar extraction portable.
+- `4882344` — point the new UserPromptSubmit/SubagentStop hooks at the source-mode entry (they ran a path absent in a checkout), add a hook-resolve test, and fix the SubagentStop label's redaction order.
+- `6495f1d` — redact the SubagentStop label on both sides of normalisation (security re-review).
+- `d50f9ba` — drop the SubagentStop label entirely if a ward survives redaction; a provable backstop (security re-review).
+- `a28cfa9` — mask sub-floor secrets in the SubagentStop label and apply the length floor only to the drop check (security re-review).
 
 These are review fixes, tests, regenerated data and tooling — not feature code.
 
 ## Suggested disclosure sentence (Devpost "How we built it")
-Kiro wrote the product: every feature, and all but a handful of the code commits (IDE and CLI), each a `kiro:` commit with its transcript. The other code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.
+Kiro wrote the product: every feature, and all but a small number of the code commits (IDE and CLI), each a `kiro:` commit with its transcript. The other code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.

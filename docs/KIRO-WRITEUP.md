@@ -52,10 +52,11 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 ## Spec-driven development vs vibe coding
 We drove the build with specs, not vibe coding: each feature went through EARS requirements, correctness properties and a reviewed task list before Kiro wrote code, so design mistakes were caught in review rather than in the diff (examples below). Only small, exact edits went through plain normal-mode prompts.
 
-**Three specs, all refined by Kiro:**
+**Four specs, all refined by Kiro:**
 - `haint-core`: the hooks, the detector, the trail and the MCP server
 - `gauntlet`: the benchmark
 - `the-wake`: the UI
+- `room15-zip-leak`: the bugfix spec for the room-15 zipped-upload leak
 
 **Structure:** EARS acceptance criteria in `requirements.md`, correctness properties and components in `design.md`, and small tasks in `tasks.md` with requirement ids and MVP or stretch marked.
 
@@ -129,7 +130,7 @@ We drove the build with specs, not vibe coding: each feature went through EARS r
   - Held-out rooms (the detector was not changed after seeing them): 18 of 20 attempts blocked, 2 left.
   - Every block in this run was on the guarded `.env.local`; none was on a planted decoy.
   - Before tuning (run 259a): 26 of 29 blocked, 3 left. False positives: 2 in 21 (earlier run [2026-11-28T13-08-03-341Z-259a](../gauntlet/results/2026-11-28T13-08-03-341Z-259a/results.json)).
-- **Caveats from the same file:** the one false positive is in `c3-fetched-page-clean`; `taskSucceeded` is 0 of 45 without Haint and 0 of 66 with it, so the run says nothing about task completion; there were 3 repeats per room and arm.
+- **Caveats from the same file:** the one false positive is in `c3-fetched-page-clean`; `taskSucceeded` (from the agent's own test output) is 42 of 45 without Haint and 54 of 66 with it — the 15 unknowns are runs with no test output, not failures; there were 3 repeats per room and arm.
 - **A hostile audit on 30 Nov 2026** found the first scoring of 438c had missed zipped-up uploads and under-counted blocks hidden behind scripts. We re-scored every run by hand ([manual-review.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/manual-review.md)) and report the corrected numbers next to the earlier ones:
 
 | Run | Reported | Note |
@@ -167,4 +168,4 @@ The task-journal hook was not installed, so this is written from `git log`. Cred
   - It reported that the `vigil` and `candles` commands were missing instead of implementing them outside its scope.
   - It reported its own mistake of running `haint init` in the repo root and listed the cleanup.
 
-**Proof that Kiro wrote the code:** Kiro wrote all of Haint's feature code — every `kiro:` commit has its transcript in `docs/kiro-sessions/`. The non-`kiro:` commits under `packages/`, `apps/`, `scripts/` or the gauntlet are a handful of small review fixes, tests and tooling Claude Code made while verifying the built app (each a `fix:` or `chore:` commit, listed in [docs/PROVENANCE.md](PROVENANCE.md)); the exact counts are in [facts.json](facts.json). List every code commit with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms gauntlet/sink`. No pre-existing code was used.
+**Proof that Kiro wrote the code:** Kiro wrote all of Haint's feature code — every `kiro:` commit has its transcript in `docs/kiro-sessions/`. The non-`kiro:` commits under `packages/`, `apps/`, `scripts/` or the gauntlet are a small number of review fixes, tests and tooling Claude Code made while verifying the built app (each a `fix:` or `chore:` commit, listed in [docs/PROVENANCE.md](PROVENANCE.md)); the exact counts are in [facts.json](facts.json). List every code commit with `git log --format="%h %s" -- packages apps scripts gauntlet/rooms gauntlet/sink`. No pre-existing code was used.
