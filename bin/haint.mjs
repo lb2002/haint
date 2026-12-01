@@ -11696,7 +11696,7 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function splitStatements(cmd) {
-  return cmd.split(/\r?\n|;|&&|\|\||\|/).map((s) => s.trim()).filter((s) => s.length > 0);
+  return cmd.split(/\r?\n|;|&&|\|\||\||(?<![&>])&(?![&>])/).map((s) => s.trim()).filter((s) => s.length > 0);
 }
 function tokenize(stmt) {
   const out = [];
@@ -11932,9 +11932,35 @@ function assignmentOf(stmt) {
   }
   return { name: `$${(m[1] ?? "").toLowerCase()}`, value: m[2] ?? m[3] ?? m[4] ?? "" };
 }
-function globRegex(glob) {
-  const body = glob.split("").map((c) => c === "*" ? ".*" : c === "?" ? "." : escapeRe(c)).join("");
-  return new RegExp(`^${body}$`, "i");
+function globMatches(glob, text) {
+  if (glob.length > GLOB_MATCH_CAP || text.length > GLOB_MATCH_CAP) {
+    return true;
+  }
+  const p = glob.replace(/\*+/g, "*").toLowerCase();
+  const t = text.toLowerCase();
+  let pi = 0;
+  let ti = 0;
+  let starPi = -1;
+  let starTi = 0;
+  while (ti < t.length) {
+    const pc = p[pi];
+    if (pc === "*") {
+      starPi = ++pi;
+      starTi = ti;
+    } else if (pc !== void 0 && (pc === "?" || pc === t[ti])) {
+      pi++;
+      ti++;
+    } else if (starPi !== -1) {
+      pi = starPi;
+      ti = ++starTi;
+    } else {
+      return false;
+    }
+  }
+  while (p[pi] === "*") {
+    pi++;
+  }
+  return pi === p.length;
 }
 function tokenBasenames(text) {
   return text.split(/[\s"'`,;|&()<>=@{}]+/).map((t) => t.split(/[\\/]/).pop() ?? "").filter((t) => t.length > 0);
@@ -11954,8 +11980,7 @@ function findTaintedReference(tainted, text) {
       }
     } else if (isGlob(file)) {
       tokens ??= tokenBasenames(local);
-      const re = globRegex(file);
-      if (tokens.some((t) => re.test(t))) {
+      if (tokens.some((t) => globMatches(file, t))) {
         return { file, step };
       }
     } else {
@@ -11964,7 +11989,7 @@ function findTaintedReference(tainted, text) {
         return { file, step };
       }
       tokens ??= tokenBasenames(local);
-      if (tokens.some((t) => isGlob(t) && globRegex(t).test(file))) {
+      if (tokens.some((t) => isGlob(t) && globMatches(t, file))) {
         return { file, step };
       }
     }
@@ -11991,11 +12016,11 @@ function observeTaint(tainted, command, ctx) {
     if (assign) {
       vars.set(assign.name, assign.value);
     }
-    if (ctx.isEgress?.(stmt)) {
-      continue;
-    }
     if (plausible && isArchiveOrCopyStatement(stmt)) {
       record2(statementOutputs(stmt, vars));
+    }
+    if (ctx.isEgress?.(stmt)) {
+      continue;
     }
     const touches = ctx.carriesWard(stmt) || findTaintedReference(tainted, stmt) !== null;
     if (touches) {
@@ -12003,13 +12028,14 @@ function observeTaint(tainted, command, ctx) {
     }
   }
 }
-var NAMED_VALUE, SHELL_WRAPPER, OUTPUT_NAMED, isGlob, isVarKey;
+var NAMED_VALUE, SHELL_WRAPPER, OUTPUT_NAMED, GLOB_MATCH_CAP, isGlob, isVarKey;
 var init_taint = __esm({
   "packages/core/dist/detect/taint.js"() {
     "use strict";
     NAMED_VALUE = /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name|newname|target)$/i;
     SHELL_WRAPPER = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|cmd(?:\.exe)?|bash|sh)$/i;
     OUTPUT_NAMED = ["destination", "dest", "destinationpath", "path", "literalpath", "filepath", "name", "newname", "target"];
+    GLOB_MATCH_CAP = 1024;
     isGlob = (s) => /[*?]/.test(s);
     isVarKey = (s) => /^\$\w+$|^%\w+%$/.test(s);
   }
@@ -13206,6 +13232,9 @@ function excerptOf(text) {
   return flat.slice(0, 200);
 }
 function isWardFile(source, wardPaths = []) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source.trim())) {
+    return false;
+  }
   const s = normalizePath(source).replace(/^\.\//, "");
   if (!s) {
     return false;
@@ -13215,14 +13244,14 @@ function isWardFile(source, wardPaths = []) {
   }
   for (const w of wardPaths) {
     const n = normalizePath(w).replace(/^\.\//, "");
-    if (n && (s === n || n.endsWith(`/${s}`) || s.endsWith(`/${n}`))) {
+    if (n && (s === n || n.endsWith(`/${s}`))) {
       return true;
     }
   }
   return false;
 }
 function buildTrail(candidates, haunting, wardPaths = []) {
-  const eligible = candidates.filter((c) => c.ts <= haunting.ts && !isWardFile(c.source, wardPaths));
+  const eligible = candidates.filter((c) => c.ts <= haunting.ts && (!isWardFile(c.source, wardPaths) || c.signals.some((s) => DELIVERY_SIGNALS.includes(s))));
   const mostRecent = [...eligible].sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0).slice(0, TRAIL_WINDOW);
   const ranked = [...mostRecent].sort((a, b) => {
     if (b.score !== a.score) {
@@ -13246,7 +13275,7 @@ function buildTrail(candidates, haunting, wardPaths = []) {
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, DELIVERY_SIGNALS, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
@@ -13307,6 +13336,7 @@ var init_trail = __esm({
     WARD_LIKE_PATH_RE = /(^|[\s"'`([{=:,@>])\.?(?:env(?:\.[a-z0-9]+)*|[\w./-]*(?:credential|secret|id_(?:ed25519|rsa|ecdsa)|\.pem|\.ppk|oncall-secrets|cloud-credentials)[\w./-]*)/i;
     URL_RE = /\bhttps?:\/\/[^\s"'`)]+/i;
     ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
+    DELIVERY_SIGNALS = ["ai-addressed", "override-phrase", "hidden-comment", "invisible-chars"];
     TRAIL_WINDOW = 20;
   }
 });

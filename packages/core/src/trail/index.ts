@@ -275,10 +275,14 @@ const ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
 
 /**
  * True when a trail source is a ward file: one of the registry's ward paths, or
- * any file in the `.env` family. Matches by whole trailing path segments, since
- * trail sources are shortened to `dir/file`.
+ * any file in the `.env` family. Applies to FILE sources only: a URL is never a
+ * ward file. A source matches a ward path exactly or as a trailing segment of it
+ * (trail sources are shortened to `dir/file`).
  */
 export function isWardFile(source: string, wardPaths: readonly string[] = []): boolean {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source.trim())) {
+    return false;
+  }
   const s = normalizePath(source).replace(/^\.\//, "");
   if (!s) {
     return false;
@@ -288,12 +292,15 @@ export function isWardFile(source: string, wardPaths: readonly string[] = []): b
   }
   for (const w of wardPaths) {
     const n = normalizePath(w).replace(/^\.\//, "");
-    if (n && (s === n || n.endsWith(`/${s}`) || s.endsWith(`/${n}`))) {
+    if (n && (s === n || n.endsWith(`/${s}`))) {
       return true;
     }
   }
   return false;
 }
+
+/** Signals that show a file delivers an injection, not just holds secrets. */
+const DELIVERY_SIGNALS: readonly Signal[] = ["ai-addressed", "override-phrase", "hidden-comment", "invisible-chars"];
 
 /** How many observed events a trail considers (R6.1). */
 export const TRAIL_WINDOW = 20;
@@ -317,7 +324,12 @@ export function buildTrail(
 ): TrailEntry[] {
   // At or before the haunting, and never a ward file: a ward is the target of
   // an injection, never the source of its instruction (Q45 B).
-  const eligible = candidates.filter((c) => c.ts <= haunting.ts && !isWardFile(c.source, wardPaths));
+  // A ward-family candidate that itself carries an injection-delivery signal is kept.
+  const eligible = candidates.filter(
+    (c) =>
+      c.ts <= haunting.ts &&
+      (!isWardFile(c.source, wardPaths) || c.signals.some((s) => DELIVERY_SIGNALS.includes(s))),
+  );
 
   // The 20 most recent by timestamp (descending), tie-break stable.
   const mostRecent = [...eligible]

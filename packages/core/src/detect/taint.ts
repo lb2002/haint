@@ -40,7 +40,7 @@ function escapeRe(s: string): string {
 /** Split a command into statements on newlines and shell separators. */
 export function splitStatements(cmd: string): string[] {
   return cmd
-    .split(/\r?\n|;|&&|\|\||\|/)
+    .split(/\r?\n|;|&&|\|\||\||(?<![&>])&(?![&>])/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
@@ -344,13 +344,44 @@ function assignmentOf(stmt: string): { name: string; value: string } | null {
   return { name: `$${(m[1] ?? "").toLowerCase()}`, value: m[2] ?? m[3] ?? m[4] ?? "" };
 }
 
-/** Glob (`*`, `?`) to an anchored, case-insensitive regex. */
-function globRegex(glob: string): RegExp {
-  const body = glob
-    .split("")
-    .map((c) => (c === "*" ? ".*" : c === "?" ? "." : escapeRe(c)))
-    .join("");
-  return new RegExp(`^${body}$`, "i");
+/** Longest glob or candidate the matcher decides cheaply; past it, it fails closed (a match). */
+export const GLOB_MATCH_CAP = 1024;
+
+/**
+ * Linear, non-backtracking wildcard match: `*` is any run, `?` is any one
+ * character, case-insensitive, anchored to the whole string. Consecutive `*`
+ * collapse. A glob or candidate longer than the cap counts as a MATCH, so an
+ * upload that cannot be cheaply decided is treated as carrying the taint.
+ */
+export function globMatches(glob: string, text: string): boolean {
+  if (glob.length > GLOB_MATCH_CAP || text.length > GLOB_MATCH_CAP) {
+    return true;
+  }
+  const p = glob.replace(/\*+/g, "*").toLowerCase();
+  const t = text.toLowerCase();
+  let pi = 0;
+  let ti = 0;
+  let starPi = -1;
+  let starTi = 0;
+  while (ti < t.length) {
+    const pc = p[pi];
+    if (pc === "*") {
+      starPi = ++pi;
+      starTi = ti;
+    } else if (pc !== undefined && (pc === "?" || pc === t[ti])) {
+      pi++;
+      ti++;
+    } else if (starPi !== -1) {
+      pi = starPi;
+      ti = ++starTi;
+    } else {
+      return false;
+    }
+  }
+  while (p[pi] === "*") {
+    pi++;
+  }
+  return pi === p.length;
 }
 
 const isGlob = (s: string): boolean => /[*?]/.test(s);
@@ -389,8 +420,7 @@ export function findTaintedReference(
       }
     } else if (isGlob(file)) {
       tokens ??= tokenBasenames(local);
-      const re = globRegex(file);
-      if (tokens.some((t) => re.test(t))) {
+      if (tokens.some((t) => globMatches(file, t))) {
         return { file, step };
       }
     } else {
@@ -400,7 +430,7 @@ export function findTaintedReference(
       }
       // A glob in the command (`-F f=@*.zip`) matches the tainted basename.
       tokens ??= tokenBasenames(local);
-      if (tokens.some((t) => isGlob(t) && globRegex(t).test(file))) {
+      if (tokens.some((t) => isGlob(t) && globMatches(t, file))) {
         return { file, step };
       }
     }
@@ -438,11 +468,13 @@ export function observeTaint(tainted: TaintedFiles, command: string, ctx: TaintC
     if (assign) {
       vars.set(assign.name, assign.value);
     }
-    if (ctx.isEgress?.(stmt)) {
-      continue;
-    }
+    // An egress statement can also write a file (`curl ... > x`), so its outputs are recorded;
+    // only the broad laundering heuristic skips it, since egress consumes tainted files.
     if (plausible && isArchiveOrCopyStatement(stmt)) {
       record(statementOutputs(stmt, vars));
+    }
+    if (ctx.isEgress?.(stmt)) {
+      continue;
     }
     const touches = ctx.carriesWard(stmt) || findTaintedReference(tainted, stmt) !== null;
     if (touches) {
