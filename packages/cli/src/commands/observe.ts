@@ -5,7 +5,7 @@ import {
   decodeEncodedCommand,
   extractTargets,
   parseKiroHookPayload,
-  redactVariants,
+  redactLabel,
   shellCommandOf,
 } from "@haint/core";
 import {
@@ -94,17 +94,22 @@ export function runObserve(workspaceRoot: string): number {
       ts: ev.ts,
       sessionId: ev.sessionId,
       tool: ev.tool,
-      paths: dedupe(paths).map((p) => redactVariants(p, secrets)),
-      urls: dedupe(urls).map((u) => redactVariants(sanitizeUrl(u), secrets)),
-      inputMasked: redactVariants(rawInputString(ev), secrets),
+      // Redact first, then sanitise (query/userinfo strip, length cap), so a
+      // secret cut by the cap or changed by case-folding cannot survive.
+      paths: dedupe(paths).map((p) => redactLabel(p, secrets)),
+      urls: dedupe(urls).map((u) => redactLabel(sanitizeUrl(redactLabel(u, secrets)), secrets)),
+      inputMasked: redactLabel(rawInputString(ev), secrets),
     };
     const command = shellCommandOf(ev);
     if (command) {
-      observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
+      observed.commandMasked = redactLabel(decodeEncodedCommand(command), secrets);
     }
     if (reg) {
-      const content = observedContentOf(ev, reg.wards.map((w) => w.path));
+      const content = observedContentOf(ev, reg.wards.map((w) => w.path), secrets);
       if (content) {
+        // The withhold decision is made here, once; trail summaries and the
+        // core trail read the stored flag.
+        observed.withhold = content.withhold ?? false;
         // summariseObserved redacts the full content before excerpting and
         // redacts the source, so no secret variant reaches trailSummary.
         const summary = summariseObserved(content, reg, secrets);
@@ -143,7 +148,7 @@ function logWail(workspaceRoot: string, verdict: Verdict, ev: ToolEvent, secrets
     wardIds: verdict.wardIds,
     wardKind: verdict.wardKind,
     tool: ev.tool,
-    inputMasked: redactVariants(rawInputString(ev), secrets),
+    inputMasked: redactLabel(rawInputString(ev), secrets),
   };
   appendEvent(workspaceRoot, record);
 }

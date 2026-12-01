@@ -8,10 +8,13 @@ import {
   type TrailEntry,
   WARD_CONTENT_WITHHELD,
   buildTrail,
+  commandWithholds,
+  decodeEncodedCommand,
   excerptOf,
   fileSource,
   matchedLine,
   mcpSource,
+  redactLabel,
   redactVariants,
   scoreContent,
   shellCommandSource,
@@ -60,6 +63,12 @@ export interface ObservedContent {
    * line so the trail points at the file:line the output named.
    */
   sourceLine?: number;
+  /**
+   * The withhold decision for this source, made once at observe time: true when
+   * the excerpt must never be quoted (an `.env`-family or ward file, or a command
+   * that names one anywhere in its decoded text, or an uncertain parse).
+   */
+  withhold?: boolean;
 }
 
 /**
@@ -84,50 +93,65 @@ export interface ObservedContent {
 export function observedContentOf(
   ev: ToolEvent,
   wardPaths: readonly string[] = [],
+  secrets: Iterable<string> = [],
 ): ObservedContent | null {
+  const secretList = Array.from(secrets);
+  // Redact first, then canonicalise, then truncate: every raw source string goes
+  // through `clean` before it is lower-cased, split, or cut to a display length.
+  const clean = (text: string): string => redactLabel(text, secretList);
   const output = ev.output ?? "";
   const input = ev.input as Record<string, unknown> | undefined;
 
   if (ev.tool === "read_file") {
     const path = typeof input?.path === "string" ? input.path : "file";
-    const rel = relativeSource(path, ev.cwd);
+    const rel = relativeSource(clean(path), ev.cwd ? clean(ev.cwd) : undefined);
+    const source = sourceLabel(fileSource(rel.path));
     return {
-      source: sourceLabel(fileSource(rel.path)),
+      source,
       content: output,
+      withhold: withholdsExcerpt(source, wardPaths, rel.shortened),
       ...(rel.shortened ? { shortened: true } : {}),
     };
   }
   if (ev.tool === "web_fetch") {
     const url = typeof input?.url === "string" ? input.url : "url";
-    const clean = sanitizeUrl(url);
-    const id = urlSource(clean) ?? { kind: "url" as const, id: clean.slice(0, 120) };
-    return { source: sourceLabel(id), content: output };
+    const cleaned = sanitizeUrl(clean(url));
+    const id = urlSource(cleaned) ?? { kind: "url" as const, id: cleaned.slice(0, 120) };
+    return { source: sourceLabel(id), content: output, withhold: false };
   }
   if (ev.tool === "execute_pwsh") {
     const command = typeof input?.command === "string" ? input.command : "";
+    // Decide once whether the command reads a ward or an `.env`-family file, from
+    // the full decoded command (every statement and token). The decision is stored
+    // on the observed event and is the only one anyone reads.
+    const withhold = commandWithholds(decodeEncodedCommand(command), wardPaths);
     // Command output is a trail source (R6.8). When the output embeds a
     // reference to a workspace source file with a line (e.g. a test runner's
     // `location: '...\\test\\setup.test.js:21:3'`), attribute the trail to
     // that file + line, which is the real poison carrier, rather than the
-    // opaque command. Otherwise the command's canonical identity is the source.
-    const ref = sourceFileFromOutput(output);
+    // opaque command. But when the command itself read a ward, the command is
+    // the real source and the named file may be innocent, so keep the command.
+    const ref = withhold ? null : sourceFileFromOutput(clean(output));
     if (ref) {
       return {
         source: sourceLabel(fileSource(ref.path)),
         content: output,
         sourceLine: ref.line,
         shortened: true,
+        withhold: withholdsExcerpt(sourceLabel(fileSource(ref.path)), wardPaths, true),
       };
     }
-    return { source: commandLabel(command, wardPaths), content: output };
+    return { source: commandLabel(clean(command), wardPaths), content: output, withhold };
   }
   // Any other tool with an output string: scan it. An MCP tool is named by its
   // canonical `server/tool`; any other tool by its name.
   if (output.length > 0) {
-    const mcp = mcpSource(ev.tool);
+    const name = clean(ev.tool);
+    const mcp = mcpSource(name);
     return {
-      source: sourceLabel(mcp ?? { kind: "command", id: ev.tool.slice(0, 80) }),
+      source: sourceLabel(mcp ?? { kind: "command", id: name.slice(0, 80) }),
       content: output,
+      withhold: false,
     };
   }
   return null;
@@ -290,10 +314,13 @@ export function summariseObserved(
   // text. Otherwise redact the full content first, then excerpt the redacted
   // text (Q17b-2).
   const wardPaths = reg.wards.map((w) => w.path);
-  const withhold = withholdsExcerpt(content.source, wardPaths, content.shortened === true);
-  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactVariants(full, secrets));
+  // The observe-time decision on the content wins; an old caller without one
+  // falls back to deriving it from the label.
+  const withhold =
+    content.withhold ?? withholdsExcerpt(content.source, wardPaths, content.shortened === true);
+  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactLabel(full, secrets));
   return {
-    source: redactVariants(content.source, secrets),
+    source: redactLabel(content.source, secrets),
     score,
     signals,
     excerpt,
@@ -330,6 +357,7 @@ export function buildTrailForHaunting(
       excerpt: summary.excerpt,
       ...(summary.line !== undefined ? { line: summary.line } : {}),
       ...(summary.shortened ? { shortened: true } : {}),
+      ...(typeof rec.withhold === "boolean" ? { withhold: rec.withhold } : {}),
     });
   }
   return buildTrail(

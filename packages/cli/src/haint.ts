@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runAllow } from "./commands/allow.js";
+import { runGauntlet } from "./commands/gauntlet.js";
 import { runGuard } from "./commands/guard.js";
 import { runInit } from "./commands/init.js";
 import { runObserve } from "./commands/observe.js";
@@ -70,6 +71,9 @@ function main(argv: string[]): number {
       process.stdout.write(result.text.endsWith("\n") ? result.text : `${result.text}\n`);
       return result.found ? 0 : 1;
     }
+    case "gauntlet":
+      // Benchmark front end over gauntlet/runner.mjs (Haint's own checkout only).
+      return runGauntlet(rest);
     case undefined:
     case "--help":
     case "-h":
@@ -83,6 +87,7 @@ function main(argv: string[]): number {
           "  trail <id>         Show the possession trail for a haunting\n" +
           "  report <id>        Print a Markdown incident report for a haunting\n" +
           "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n" +
+          "  gauntlet           Run the benchmark (--list, --dry-run); Haint's own checkout only\n" +
           "  mcp                Start the Haint MCP server on stdio (for Kiro)\n",
       );
       return 0;

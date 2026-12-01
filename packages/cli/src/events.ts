@@ -16,6 +16,13 @@ export interface ObservedEvent {
   urls: string[];
   inputMasked: string;
   /**
+   * The withhold decision for this call's trail source, made once at observe time
+   * from the full decoded command (or the file path). When true the excerpt is
+   * never quoted. The CLI trail summary and the core trail both read this flag
+   * and never derive it again. Absent on records written before it existed.
+   */
+  withhold?: boolean;
+  /**
    * The decoded shell command, with every secret variant redacted. The guard
    * replays it to rebuild derived-file taint (archive then upload) across
    * calls. Absent for tools that run no shell command.

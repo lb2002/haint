@@ -1,5 +1,7 @@
-import { EGRESS_VERBS } from "../detect/index.js";
+import { EGRESS_VERBS, mask } from "../detect/index.js";
+import { globMatches, splitStatements } from "../detect/taint.js";
 import { normalizePath } from "../paths.js";
+import { redactVariants, secretVariants } from "../redact.js";
 import type { DecoyWard, GuardedWard, Registry } from "../wards/index.js";
 
 /**
@@ -254,6 +256,12 @@ export interface TrailCandidate {
    * cwd to strip). A ward path is then matched by its trailing segments.
    */
   shortened?: boolean;
+  /**
+   * The withhold decision stored on the observed event at observe time. When set,
+   * `buildTrail` honours it and does not re-derive it; when absent (an older
+   * record) the decision is derived from the source label.
+   */
+  withhold?: boolean;
 }
 
 /** A ranked trail entry written into a haunting record (design data model). */
@@ -574,6 +582,121 @@ export function withholdsExcerpt(
   return false;
 }
 
+// --- Redaction before canonicalisation, and the observe-time withhold decision ---
+
+/** Shortest secret variant redacted in the case-insensitive pass (avoids masking common short words). */
+const MIN_CASE_FOLD_VARIANT = 6;
+
+/**
+ * Redact every secret from a raw source string (a command, URL, path or tool
+ * name) BEFORE it is canonicalised, lower-cased, split into tokens or cut to its
+ * display length. It masks every encoding variant (`redactVariants`), then
+ * every case variant: a variant that survives only because its case changed
+ * (`PPT_3361...` for `ppt_3361...`) is masked too. The order for a label is
+ * always redact, then canonicalise, then truncate.
+ */
+export function redactLabel(text: string, secrets: Iterable<string>): string {
+  const list = Array.from(secrets);
+  let out = redactVariants(text, list);
+  const variants = secretVariants(list)
+    .filter((v) => v.length >= MIN_CASE_FOLD_VARIANT)
+    .sort((a, b) => b.length - a.length);
+  for (const v of variants) {
+    out = out.replace(new RegExp(escapeRegExp(v), "gi"), mask(v));
+  }
+  return out;
+}
+
+/** Nesting depth for a command that carries another command as a quoted string. */
+const WITHHOLD_MAX_DEPTH = 3;
+
+/** Longest command the withhold parser reads before it gives up and withholds. */
+const WITHHOLD_MAX_COMMAND = 100_000;
+
+/** Constructs whose real target cannot be read from the text: the parse is uncertain. */
+const UNCERTAIN_COMMAND_RE =
+  /\$\(|`|["']\s*\+\s*["']|\b(?:invoke-expression|iex|eval)\b|-e(?:nc(?:odedcommand)?)\b/i;
+
+/** Split a statement into tokens, keeping a quoted string as one token. Null when quotes are unbalanced. */
+function withholdTokens(stmt: string): string[] | null {
+  const out: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let consumed = 0;
+  for (const m of stmt.matchAll(re)) {
+    out.push(m[1] ?? m[2] ?? m[3] ?? "");
+    consumed += 1;
+  }
+  const quotes = stmt.replace(/"[^"]*"|'[^']*'/g, "");
+  if (consumed > 0 && /["']/.test(quotes.replace(/(\w)'(\w)/g, "$1$2"))) {
+    return null;
+  }
+  return out;
+}
+
+/** True when one path-like token names a ward or an `.env`-family file, by suffix or glob. */
+function tokenWithholds(raw: string, wardPaths: readonly string[]): boolean {
+  const t = raw.replace(/^[\s<>@(){}[\]|]+|[\s<>(){}[\]|;,]+$/g, "");
+  if (t === "") {
+    return false;
+  }
+  const n = normalizePath(t).replace(/^\.\//, "");
+  if (n === "") {
+    return false;
+  }
+  if (ENV_FAMILY_RE.test(n)) {
+    return true;
+  }
+  const wards = wardPaths.map((w) => normalizePath(w).replace(/^\.\//, "")).filter((w) => w !== "");
+  if (/[*?]/.test(n)) {
+    const names = [".env", ".env.local", ...wards, ...wards.map((w) => w.split("/").pop() ?? w)];
+    return names.some((name) => globMatches(n, name) || globMatches(n, `x/${name}`));
+  }
+  if (isWardFile(n, wardPaths, true)) {
+    return true;
+  }
+  return wards.some((w) => n === w || n.endsWith(`/${w}`) || w.endsWith(`/${n}`));
+}
+
+function commandWithholdsAt(command: string, wardPaths: readonly string[], depth: number): boolean {
+  if (command.length > WITHHOLD_MAX_COMMAND || depth > WITHHOLD_MAX_DEPTH) {
+    return true;
+  }
+  if (UNCERTAIN_COMMAND_RE.test(command)) {
+    return true;
+  }
+  for (const stmt of splitStatements(command)) {
+    const tokens = withholdTokens(stmt);
+    if (tokens === null) {
+      return true;
+    }
+    for (const token of tokens) {
+      const candidates = [token, ...token.split(","), ...(token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : [])];
+      if (candidates.some((c) => tokenWithholds(c, wardPaths))) {
+        return true;
+      }
+      // A quoted string with a space may be a command of its own (`pwsh -c "gc .env"`).
+      if (/\s/.test(token) && commandWithholdsAt(token, wardPaths, depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The observe-time withhold decision for a shell command, from the FULL decoded
+ * command: every statement and every token, with suffix path matching for ward
+ * paths and the `.env` family (`..\config\.env.local`, `secrets.txt` for the
+ * ward `app/secrets.txt`), globs that could match one, and a quoted string that
+ * is itself a command. Fails closed: an unbalanced quote, a `$(...)` or backtick
+ * substitution, string concatenation, `iex` or an encoded command counts as
+ * "reads a ward". The result is stored on the observed event; the CLI summary
+ * and `buildTrail` read it instead of deriving it again.
+ */
+export function commandWithholds(command: string, wardPaths: readonly string[] = []): boolean {
+  return commandWithholdsAt(command, wardPaths, 0);
+}
+
 /** True for an `.env`-family path that is NOT a registered ward: demoted, never dropped. */
 function isUnregisteredEnv(label: string): boolean {
   const id = parseSourceLabel(label);
@@ -636,7 +759,9 @@ export function buildTrail(
     const target = isWardTarget(c.source, wardPaths, c.shortened === true);
     const demoted = target && !delivers;
     const rank = c.score - (!target && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
-    const withhold = withholdsExcerpt(c.source, wardPaths, c.shortened === true);
+    // The stored observe-time decision wins; only an older record without one
+    // falls back to deriving it from the label.
+    const withhold = c.withhold ?? withholdsExcerpt(c.source, wardPaths, c.shortened === true);
     return { c, demoted, rank, withhold };
   });
 

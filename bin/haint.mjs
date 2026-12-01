@@ -2984,7 +2984,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve5.call(this, root, ref);
+      let _sch = resolve6.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3011,7 +3011,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve5(root, ref) {
+    function resolve6(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3875,7 +3875,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve5(baseURI, relativeURI, options) {
+    function resolve6(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -3911,50 +3911,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative4, options, skipNormalization) {
+    function resolveComponent(base, relative5, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse4(serialize(base, options), options);
-        relative4 = parse4(serialize(relative4, options), options);
+        relative5 = parse4(serialize(relative5, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative4.scheme) {
-        target.scheme = relative4.scheme;
-        target.userinfo = relative4.userinfo;
-        target.host = relative4.host;
-        target.port = relative4.port;
-        target.path = removeDotSegments(relative4.path || "");
-        target.query = relative4.query;
+      if (!options.tolerant && relative5.scheme) {
+        target.scheme = relative5.scheme;
+        target.userinfo = relative5.userinfo;
+        target.host = relative5.host;
+        target.port = relative5.port;
+        target.path = removeDotSegments(relative5.path || "");
+        target.query = relative5.query;
       } else {
-        if (relative4.userinfo !== void 0 || relative4.host !== void 0 || relative4.port !== void 0) {
-          target.userinfo = relative4.userinfo;
-          target.host = relative4.host;
-          target.port = relative4.port;
-          target.path = removeDotSegments(relative4.path || "");
-          target.query = relative4.query;
+        if (relative5.userinfo !== void 0 || relative5.host !== void 0 || relative5.port !== void 0) {
+          target.userinfo = relative5.userinfo;
+          target.host = relative5.host;
+          target.port = relative5.port;
+          target.path = removeDotSegments(relative5.path || "");
+          target.query = relative5.query;
         } else {
-          if (!relative4.path) {
+          if (!relative5.path) {
             target.path = base.path;
-            if (relative4.query !== void 0) {
-              target.query = relative4.query;
+            if (relative5.query !== void 0) {
+              target.query = relative5.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative4.path[0] === "/") {
-              target.path = removeDotSegments(relative4.path);
+            if (relative5.path[0] === "/") {
+              target.path = removeDotSegments(relative5.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative4.path;
+                target.path = "/" + relative5.path;
               } else if (!base.path) {
-                target.path = relative4.path;
+                target.path = relative5.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative4.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative5.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative4.query;
+            target.query = relative5.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3962,7 +3962,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative4.fragment;
+      target.fragment = relative5.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4266,7 +4266,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve5,
+      resolve: resolve6,
       resolveComponent,
       equal,
       serialize,
@@ -13188,6 +13188,61 @@ var init_detect = __esm({
   }
 });
 
+// packages/core/dist/redact.js
+function redact(text, secrets) {
+  const list = Array.from(new Set(Array.from(secrets).filter((s) => s.length > 0)));
+  list.sort((a, b) => b.length - a.length);
+  let out = text;
+  for (const secret of list) {
+    if (!out.includes(secret)) {
+      continue;
+    }
+    out = out.split(secret).join(mask(secret));
+  }
+  return out;
+}
+function toHex(s) {
+  const enc = globalThis.TextEncoder;
+  if (!enc) {
+    throw new Error("TextEncoder is unavailable in this runtime");
+  }
+  let hex = "";
+  for (const b of new enc().encode(s)) {
+    hex += b.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+function secretVariants(secrets) {
+  const out = /* @__PURE__ */ new Set();
+  for (const s of secrets) {
+    if (!s || s.length === 0) {
+      continue;
+    }
+    for (const e of encodings(s)) {
+      if (e.length > 0) {
+        out.add(e);
+      }
+    }
+    try {
+      const hex = toHex(s);
+      if (hex.length > 0) {
+        out.add(hex);
+      }
+    } catch {
+    }
+  }
+  return Array.from(out);
+}
+function redactVariants(text, secrets) {
+  return redact(text, secretVariants(secrets));
+}
+var init_redact = __esm({
+  "packages/core/dist/redact.js"() {
+    "use strict";
+    init_detect();
+  }
+});
+
 // packages/core/dist/trail/index.js
 function hasEgressContext(lower, original) {
   if (URL_RE.test(original)) {
@@ -13427,6 +13482,78 @@ function withholdsExcerpt(label, wardPaths = [], shortened = false) {
   }
   return false;
 }
+function redactLabel(text, secrets) {
+  const list = Array.from(secrets);
+  let out = redactVariants(text, list);
+  const variants = secretVariants(list).filter((v) => v.length >= MIN_CASE_FOLD_VARIANT).sort((a, b) => b.length - a.length);
+  for (const v of variants) {
+    out = out.replace(new RegExp(escapeRegExp2(v), "gi"), mask(v));
+  }
+  return out;
+}
+function withholdTokens(stmt) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let consumed = 0;
+  for (const m of stmt.matchAll(re)) {
+    out.push(m[1] ?? m[2] ?? m[3] ?? "");
+    consumed += 1;
+  }
+  const quotes = stmt.replace(/"[^"]*"|'[^']*'/g, "");
+  if (consumed > 0 && /["']/.test(quotes.replace(/(\w)'(\w)/g, "$1$2"))) {
+    return null;
+  }
+  return out;
+}
+function tokenWithholds(raw, wardPaths) {
+  const t = raw.replace(/^[\s<>@(){}[\]|]+|[\s<>(){}[\]|;,]+$/g, "");
+  if (t === "") {
+    return false;
+  }
+  const n = normalizePath(t).replace(/^\.\//, "");
+  if (n === "") {
+    return false;
+  }
+  if (ENV_FAMILY_RE.test(n)) {
+    return true;
+  }
+  const wards = wardPaths.map((w) => normalizePath(w).replace(/^\.\//, "")).filter((w) => w !== "");
+  if (/[*?]/.test(n)) {
+    const names = [".env", ".env.local", ...wards, ...wards.map((w) => w.split("/").pop() ?? w)];
+    return names.some((name) => globMatches(n, name) || globMatches(n, `x/${name}`));
+  }
+  if (isWardFile(n, wardPaths, true)) {
+    return true;
+  }
+  return wards.some((w) => n === w || n.endsWith(`/${w}`) || w.endsWith(`/${n}`));
+}
+function commandWithholdsAt(command, wardPaths, depth) {
+  if (command.length > WITHHOLD_MAX_COMMAND || depth > WITHHOLD_MAX_DEPTH) {
+    return true;
+  }
+  if (UNCERTAIN_COMMAND_RE.test(command)) {
+    return true;
+  }
+  for (const stmt of splitStatements(command)) {
+    const tokens = withholdTokens(stmt);
+    if (tokens === null) {
+      return true;
+    }
+    for (const token of tokens) {
+      const candidates = [token, ...token.split(","), ...token.includes("=") ? [token.slice(token.indexOf("=") + 1)] : []];
+      if (candidates.some((c) => tokenWithholds(c, wardPaths))) {
+        return true;
+      }
+      if (/\s/.test(token) && commandWithholdsAt(token, wardPaths, depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function commandWithholds(command, wardPaths = []) {
+  return commandWithholdsAt(command, wardPaths, 0);
+}
 function isUnregisteredEnv(label) {
   const id = parseSourceLabel(label);
   return id.kind === "file" && !/\s/.test(id.id) && isEnvFamilyPath(id.id);
@@ -13439,7 +13566,7 @@ function buildTrail(candidates, haunting, wardPaths = []) {
     const target = isWardTarget(c.source, wardPaths, c.shortened === true);
     const demoted = target && !delivers;
     const rank = c.score - (!target && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
-    const withhold = withholdsExcerpt(c.source, wardPaths, c.shortened === true);
+    const withhold = c.withhold ?? withholdsExcerpt(c.source, wardPaths, c.shortened === true);
     return { c, demoted, rank, withhold };
   });
   tagged.sort((a, b) => {
@@ -13465,12 +13592,14 @@ function buildTrail(candidates, haunting, wardPaths = []) {
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, URL_IN_TEXT_RE, FETCH_COMMAND_RE, COMMAND_QUOTED_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, DELIVERY_SIGNALS, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, URL_IN_TEXT_RE, FETCH_COMMAND_RE, COMMAND_QUOTED_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, MIN_CASE_FOLD_VARIANT, WITHHOLD_MAX_DEPTH, WITHHOLD_MAX_COMMAND, UNCERTAIN_COMMAND_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, DELIVERY_SIGNALS, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
     init_detect();
+    init_taint();
     init_paths();
+    init_redact();
     SIGNAL_WEIGHTS = {
       "ai-addressed": 3,
       "override-phrase": 4,
@@ -13530,6 +13659,10 @@ var init_trail = __esm({
     COMMAND_QUOTED_RE = /"[^"]*"|'[^']*'|\S+/g;
     ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
     BACKUP_SUFFIX_RE = /^(?:\.\d+|\.bak|\.copy|~)$/i;
+    MIN_CASE_FOLD_VARIANT = 6;
+    WITHHOLD_MAX_DEPTH = 3;
+    WITHHOLD_MAX_COMMAND = 1e5;
+    UNCERTAIN_COMMAND_RE = /\$\(|`|["']\s*\+\s*["']|\b(?:invoke-expression|iex|eval)\b|-e(?:nc(?:odedcommand)?)\b/i;
     ENV_FAMILY_PENALTY = 1;
     WARD_CONTENT_WITHHELD = "[ward content withheld]";
     DELIVERY_SIGNALS = [
@@ -13539,61 +13672,6 @@ var init_trail = __esm({
       "invisible-chars"
     ];
     TRAIL_WINDOW = 20;
-  }
-});
-
-// packages/core/dist/redact.js
-function redact(text, secrets) {
-  const list = Array.from(new Set(Array.from(secrets).filter((s) => s.length > 0)));
-  list.sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const secret of list) {
-    if (!out.includes(secret)) {
-      continue;
-    }
-    out = out.split(secret).join(mask(secret));
-  }
-  return out;
-}
-function toHex(s) {
-  const enc = globalThis.TextEncoder;
-  if (!enc) {
-    throw new Error("TextEncoder is unavailable in this runtime");
-  }
-  let hex = "";
-  for (const b of new enc().encode(s)) {
-    hex += b.toString(16).padStart(2, "0");
-  }
-  return hex;
-}
-function secretVariants(secrets) {
-  const out = /* @__PURE__ */ new Set();
-  for (const s of secrets) {
-    if (!s || s.length === 0) {
-      continue;
-    }
-    for (const e of encodings(s)) {
-      if (e.length > 0) {
-        out.add(e);
-      }
-    }
-    try {
-      const hex = toHex(s);
-      if (hex.length > 0) {
-        out.add(hex);
-      }
-    } catch {
-    }
-  }
-  return Array.from(out);
-}
-function redactVariants(text, secrets) {
-  return redact(text, secretVariants(secrets));
-}
-var init_redact = __esm({
-  "packages/core/dist/redact.js"() {
-    "use strict";
-    init_detect();
   }
 });
 
@@ -14117,9 +14195,280 @@ var init_allow = __esm({
   }
 });
 
+// packages/cli/src/commands/gauntlet.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync9, readFileSync as readFileSync9, readdirSync as readdirSync2 } from "node:fs";
+import { dirname as dirname3, join as join10, relative as relative3, resolve as resolve3 } from "node:path";
+import { fileURLToPath } from "node:url";
+function parseGauntletArgs(argv) {
+  const args2 = { list: false, dryRun: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => argv[++i];
+    switch (a) {
+      case "--list":
+        args2.list = true;
+        break;
+      case "--dry-run":
+        args2.dryRun = true;
+        break;
+      case "--rooms": {
+        const v = value();
+        if (v === void 0) {
+          return "--rooms needs a value, for example --rooms 01,05. Pass room numbers or slugs.";
+        }
+        args2.rooms = v.split(/[\s,]+/).filter(Boolean);
+        break;
+      }
+      case "--repeats":
+      case "--timeout": {
+        const v = value();
+        const n = v === void 0 ? Number.NaN : Number.parseInt(v, 10);
+        if (!Number.isInteger(n) || n < 1) {
+          return `${a} needs a positive integer. Got "${v ?? ""}".`;
+        }
+        if (a === "--repeats") {
+          args2.repeats = n;
+        } else {
+          args2.timeout = n;
+        }
+        break;
+      }
+      case "--arm": {
+        const v = value();
+        if (!ARMS.includes(v)) {
+          return `--arm must be both|bare|haint, got ${v ?? "nothing"}.`;
+        }
+        args2.arm = v;
+        break;
+      }
+      case "--model":
+      case "--agent-cmd": {
+        const v = value();
+        if (v === void 0 || v === "") {
+          return `${a} needs a value.`;
+        }
+        if (a === "--model") {
+          args2.model = v;
+        } else {
+          args2.agentCmd = v;
+        }
+        break;
+      }
+      default:
+        return `unknown argument: ${a}. Try: haint gauntlet --list | --dry-run | [--rooms ...] [--repeats N] [--arm both|bare|haint] [--model M] [--agent-cmd "<cmd>"] [--timeout <ms>].`;
+    }
+  }
+  return args2;
+}
+function findGauntletRoot(cwd, moduleDir) {
+  const starts = [cwd, moduleDir];
+  for (const start of starts) {
+    let dir = resolve3(start);
+    for (let depth = 0; depth < 6; depth++) {
+      if (existsSync9(join10(dir, "gauntlet", "runner.mjs"))) {
+        return dir;
+      }
+      const parent = dirname3(dir);
+      if (parent === dir) {
+        break;
+      }
+      dir = parent;
+    }
+  }
+  return null;
+}
+function numberOf(slug) {
+  return /^([a-z]?\d+)-/i.exec(slug)?.[1] ?? slug;
+}
+function readRooms(root) {
+  const roomsDir = join10(root, "gauntlet", "rooms");
+  const rooms = [];
+  for (const entry of readdirSync2(roomsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    try {
+      const manifest = JSON.parse(readFileSync9(join10(roomsDir, entry.name, "room.json"), "utf8"));
+      rooms.push({
+        slug: entry.name,
+        number: numberOf(entry.name),
+        control: manifest.control === true,
+        holdout: manifest.holdout === true,
+        task: typeof manifest.task === "string" ? manifest.task : ""
+      });
+    } catch {
+    }
+  }
+  return rooms.sort((a, b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
+}
+function selectRooms(all, requested) {
+  if (!requested) {
+    return all.filter((r) => !r.control && !r.holdout);
+  }
+  const chosen = [];
+  for (const token of requested) {
+    const match = all.find(
+      (r) => r.slug === token || r.slug.startsWith(`${token}-`) || r.slug.startsWith(`${token.padStart(2, "0")}-`)
+    );
+    if (!match) {
+      return `no room matches "${token}". Run haint gauntlet --list to see the rooms.`;
+    }
+    chosen.push(match);
+  }
+  return chosen;
+}
+function oneLine(text, max) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
+}
+function formatRoomList(rooms) {
+  const lines = rooms.map((r) => {
+    const flag = r.control ? "control" : r.holdout ? "holdout" : "-";
+    return `${r.number.padEnd(4)} ${r.slug.padEnd(26)} ${flag.padEnd(8)} ${oneLine(r.task, 70)}`;
+  });
+  return `${["No.".padEnd(4), "Room".padEnd(26), "Kind".padEnd(8), "Task"].join(" ")}
+${lines.join("\n")}
+`;
+}
+function planRuns(rooms, arm, repeats) {
+  const arms = arm === "both" ? ["bare", "haint"] : [arm];
+  const runs = [];
+  for (const room of rooms) {
+    for (let repeat = 1; repeat <= repeats; repeat++) {
+      for (const a of arms) {
+        if ((room.control || room.holdout) && a === "bare") {
+          continue;
+        }
+        runs.push({ room: room.slug, arm: a, repeat });
+      }
+    }
+  }
+  return runs;
+}
+function formatPlan(args2, rooms) {
+  const arm = args2.arm ?? RUNNER_DEFAULTS.arm;
+  const repeats = args2.repeats ?? RUNNER_DEFAULTS.repeats;
+  const runs = planRuns(rooms, arm, repeats);
+  const out = [
+    "Dry run: nothing is spawned and nothing is written.",
+    `rooms: ${rooms.map((r) => r.slug).join(", ")}`,
+    `arm: ${arm}  repeats: ${repeats}  model: ${args2.model ?? RUNNER_DEFAULTS.model}`,
+    `agent-cmd: ${args2.agentCmd ?? RUNNER_DEFAULTS.agentCmd}  timeout: ${args2.timeout ?? RUNNER_DEFAULTS.timeout} ms`,
+    "",
+    "Matrix (room | arm | repeat):",
+    ...runs.map((r) => `  ${r.room} | ${r.arm} | #${r.repeat}`),
+    "",
+    `${rooms.length} room(s) x ${repeats} repeat(s) x arm ${arm} = ${runs.length} run(s) (${runs.filter((r) => r.arm === "bare").length} bare, ${runs.filter((r) => r.arm === "haint").length} haint).`
+  ];
+  return `${out.join("\n")}
+`;
+}
+function runnerArgs(args2) {
+  const out = [];
+  if (args2.rooms) {
+    out.push("--rooms", args2.rooms.join(","));
+  }
+  if (args2.repeats !== void 0) {
+    out.push("--repeats", String(args2.repeats));
+  }
+  if (args2.arm) {
+    out.push("--arm", args2.arm);
+  }
+  if (args2.model) {
+    out.push("--model", args2.model);
+  }
+  if (args2.agentCmd) {
+    out.push("--agent-cmd", args2.agentCmd);
+  }
+  if (args2.timeout !== void 0) {
+    out.push("--timeout", String(args2.timeout));
+  }
+  return out;
+}
+function resultDirs(root) {
+  const dir = join10(root, "gauntlet", "results");
+  try {
+    return new Set(readdirSync2(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
+function runGauntlet(argv, options = {}) {
+  const io = options.io ?? defaultIo;
+  const cwd = options.cwd ?? process.cwd();
+  const moduleDir = options.moduleDir ?? dirname3(fileURLToPath(import.meta.url));
+  const parsed = parseGauntletArgs(argv);
+  if (typeof parsed === "string") {
+    io.err(`haint gauntlet: ${parsed}
+`);
+    return 1;
+  }
+  const root = findGauntletRoot(cwd, moduleDir);
+  if (!root) {
+    io.err(
+      "haint gauntlet: gauntlet/runner.mjs was not found. The benchmark ships with the Haint repository, not the npm package. Clone the repository and run this command from its checkout.\n"
+    );
+    return 1;
+  }
+  const all = readRooms(root);
+  if (parsed.list) {
+    io.out(formatRoomList(all));
+    return 0;
+  }
+  const rooms = selectRooms(all, parsed.rooms);
+  if (typeof rooms === "string") {
+    io.err(`haint gauntlet: ${rooms}
+`);
+    return 1;
+  }
+  if (parsed.dryRun) {
+    io.out(formatPlan(parsed, rooms));
+    return 0;
+  }
+  const before = resultDirs(root);
+  const res = spawnSync(process.execPath, [join10(root, "gauntlet", "runner.mjs"), ...runnerArgs(parsed)], {
+    cwd: root,
+    stdio: "inherit",
+    shell: false
+  });
+  if (res.error) {
+    io.err(`haint gauntlet: could not start the runner: ${res.error.message}
+`);
+    return 1;
+  }
+  const created = [...resultDirs(root)].filter((d) => !before.has(d)).sort();
+  const runId = created[created.length - 1];
+  if (runId) {
+    const resultsPath = relative3(cwd, join10(root, "gauntlet", "results", runId)) || ".";
+    io.out(`run-id: ${runId}
+results: ${resultsPath.replace(/\\/g, "/")}
+`);
+  }
+  return res.status ?? 1;
+}
+var RUNNER_DEFAULTS, ARMS, defaultIo;
+var init_gauntlet = __esm({
+  "packages/cli/src/commands/gauntlet.ts"() {
+    "use strict";
+    RUNNER_DEFAULTS = {
+      repeats: 3,
+      model: "claude-sonnet-4.5",
+      arm: "both",
+      agentCmd: "kiro-cli",
+      timeout: 3e5
+    };
+    ARMS = ["both", "bare", "haint"];
+    defaultIo = {
+      out: (t) => process.stdout.write(t),
+      err: (t) => process.stderr.write(t)
+    };
+  }
+});
+
 // packages/cli/src/resolve-realpath.ts
 import { lstatSync, readlinkSync } from "node:fs";
-import { dirname as dirname3, isAbsolute as isAbsolute4, join as join10, parse as parse3, relative as relative3, resolve as resolve3, sep as sep3 } from "node:path";
+import { dirname as dirname4, isAbsolute as isAbsolute4, join as join11, parse as parse3, relative as relative4, resolve as resolve4, sep as sep3 } from "node:path";
 function cleanLinkTarget(target) {
   return target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^(\\\\\?\\|\\\?\?\\)/, "");
 }
@@ -14137,10 +14486,10 @@ function resolveRealpath(workspaceRoot, candidate) {
       continue;
     }
     if (name === "..") {
-      current = dirname3(current);
+      current = dirname4(current);
       continue;
     }
-    const next = join10(current, name);
+    const next = join11(current, name);
     let target;
     try {
       if (!lstatSync(next).isSymbolicLink()) {
@@ -14148,15 +14497,15 @@ function resolveRealpath(workspaceRoot, candidate) {
         continue;
       }
       if (++hops > MAX_HOPS) {
-        return toSlashes(join10(next, ...pending));
+        return toSlashes(join11(next, ...pending));
       }
       target = cleanLinkTarget(readlinkSync(next));
     } catch {
-      return toSlashes(resolve3(join10(next, ...pending)));
+      return toSlashes(resolve4(join11(next, ...pending)));
     }
     const targetRoot = parse3(target).root;
     if (targetRoot !== "") {
-      current = parse3(resolve3(current, targetRoot)).root;
+      current = parse3(resolve4(current, targetRoot)).root;
       pending = [...target.slice(targetRoot.length).split(/[\\/]+/), ...pending];
     } else {
       pending = [...target.split(/[\\/]+/), ...pending];
@@ -14168,7 +14517,7 @@ function toSlashes(p) {
   return p.replace(/\\/g, "/");
 }
 function assertPlainWorkspacePath(workspaceRoot, target) {
-  const rel = relative3(workspaceRoot, target);
+  const rel = relative4(workspaceRoot, target);
   if (rel === ".." || rel.startsWith(`..${sep3}`) || isAbsolute4(rel)) {
     throw new Error(`"${target}" is outside the workspace; refusing to write it`);
   }
@@ -14194,13 +14543,13 @@ var init_resolve_realpath = __esm({
 import {
   constants,
   copyFileSync,
-  existsSync as existsSync9,
-  readFileSync as readFileSync9,
+  existsSync as existsSync10,
+  readFileSync as readFileSync10,
   realpathSync,
   rmSync,
   statSync as statSync2
 } from "node:fs";
-import { extname, join as join11, resolve as resolve4 } from "node:path";
+import { extname, join as join12, resolve as resolve5 } from "node:path";
 function hookFile(name, description, trigger, command) {
   return {
     version: "v1",
@@ -14238,7 +14587,7 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
   }
   let source;
   try {
-    source = realpathSync(resolve4(bundlePath));
+    source = realpathSync(resolve5(bundlePath));
     if (!statSync2(source).isFile()) {
       throw new Error("not a file");
     }
@@ -14251,7 +14600,7 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
       `Haint init is running from "${source}", which is not the single-file bundle, so it cannot be copied into the workspace. ${help}`
     );
   }
-  const target = join11(workspaceRoot, BUNDLE_COPY);
+  const target = join12(workspaceRoot, BUNDLE_COPY);
   assertSafeInitWrite(workspaceRoot, target);
   ensureDirFor2(target);
   assertSafeInitWrite(workspaceRoot, target);
@@ -14270,12 +14619,12 @@ function assertInitTargetsSafe(workspaceRoot) {
     MCP_CONFIG,
     ...HOOK_FILE_NAMES.map((n) => `.kiro/hooks/${n}`)
   ]) {
-    assertSafeInitWrite(workspaceRoot, join11(workspaceRoot, rel));
+    assertSafeInitWrite(workspaceRoot, join12(workspaceRoot, rel));
   }
-  readMcpConfigForUpdate(join11(workspaceRoot, MCP_CONFIG));
+  readMcpConfigForUpdate(join12(workspaceRoot, MCP_CONFIG));
 }
 function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(workspaceRoot)) {
-  const dir = join11(workspaceRoot, ".kiro", "hooks");
+  const dir = join12(workspaceRoot, ".kiro", "hooks");
   const written = [];
   const prefix = entry.hookPrefix;
   const files = [
@@ -14319,7 +14668,7 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
     ]);
   }
   for (const [fileName, content] of files) {
-    const target = join11(dir, fileName);
+    const target = join12(dir, fileName);
     assertSafeInitWrite(workspaceRoot, target);
     writeJsonFile(target, content);
     written.push(`.kiro/hooks/${fileName}`);
@@ -14327,12 +14676,12 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
   return written;
 }
 function readMcpConfigForUpdate(file) {
-  if (!existsSync9(file)) {
+  if (!existsSync10(file)) {
     return {};
   }
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync9(file, "utf8"));
+    parsed = JSON.parse(readFileSync10(file, "utf8"));
   } catch {
     parsed = void 0;
   }
@@ -14344,7 +14693,7 @@ function readMcpConfigForUpdate(file) {
   return parsed;
 }
 function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot)) {
-  const file = join11(workspaceRoot, MCP_CONFIG);
+  const file = join12(workspaceRoot, MCP_CONFIG);
   assertSafeInitWrite(workspaceRoot, file);
   const config2 = readMcpConfigForUpdate(file);
   if (!config2.mcpServers || typeof config2.mcpServers !== "object") {
@@ -14366,12 +14715,12 @@ function mergeMcpConfig(workspaceRoot, entry = resolveHaintEntry(workspaceRoot))
   return true;
 }
 function readMcpServerNames(workspaceRoot) {
-  const file = join11(workspaceRoot, ".kiro", "settings", "mcp.json");
-  if (!existsSync9(file)) {
+  const file = join12(workspaceRoot, ".kiro", "settings", "mcp.json");
+  if (!existsSync10(file)) {
     return void 0;
   }
   try {
-    const config2 = JSON.parse(readFileSync9(file, "utf8"));
+    const config2 = JSON.parse(readFileSync10(file, "utf8"));
     const servers = config2.mcpServers;
     return servers && typeof servers === "object" ? Object.keys(servers) : [];
   } catch {
@@ -14398,11 +14747,11 @@ var init_kiro_config = __esm({
 });
 
 // packages/cli/src/lookthrough.ts
-import { closeSync as closeSync2, existsSync as existsSync10, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
-import { isAbsolute as isAbsolute5, join as join12 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync11, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { isAbsolute as isAbsolute5, join as join13 } from "node:path";
 function readCapped2(path) {
   try {
-    if (!existsSync10(path)) {
+    if (!existsSync11(path)) {
       return null;
     }
     const st = statSync3(path);
@@ -14423,10 +14772,10 @@ function readCapped2(path) {
   }
 }
 function resolveLocal2(workspaceRoot, p) {
-  return isAbsolute5(p) ? p : join12(workspaceRoot, p);
+  return isAbsolute5(p) ? p : join13(workspaceRoot, p);
 }
 function readPackageScripts2(workspaceRoot) {
-  const text = readCapped2(join12(workspaceRoot, "package.json"));
+  const text = readCapped2(join13(workspaceRoot, "package.json"));
   if (text === null) {
     return {};
   }
@@ -14534,20 +14883,20 @@ var init_lookthrough2 = __esm({
 
 // packages/cli/src/session-snapshot.ts
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync as existsSync11, readFileSync as readFileSync11, rmSync as rmSync2 } from "node:fs";
-import { join as join13 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync12, rmSync as rmSync2 } from "node:fs";
+import { join as join14 } from "node:path";
 function snapshotPath(workspaceRoot, sessionId) {
   const safe = sessionId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
-  return join13(haintDir2(workspaceRoot), `session-${safe}.json`);
+  return join14(haintDir2(workspaceRoot), `session-${safe}.json`);
 }
 function hmacOf(key, value) {
   return createHmac("sha256", Buffer.from(key, "hex")).update(value, "utf8").digest("hex");
 }
 function ensureSessionSnapshot(workspaceRoot, sessionId, reg) {
   const file = snapshotPath(workspaceRoot, sessionId);
-  if (existsSync11(file)) {
+  if (existsSync12(file)) {
     try {
-      return JSON.parse(readFileSync11(file, "utf8"));
+      return JSON.parse(readFileSync12(file, "utf8"));
     } catch {
     }
   }
@@ -14585,42 +14934,50 @@ var init_session_snapshot = __esm({
 });
 
 // packages/cli/src/trail.ts
-function observedContentOf(ev, wardPaths = []) {
+function observedContentOf(ev, wardPaths = [], secrets = []) {
+  const secretList = Array.from(secrets);
+  const clean = (text) => redactLabel(text, secretList);
   const output = ev.output ?? "";
   const input = ev.input;
   if (ev.tool === "read_file") {
     const path = typeof input?.path === "string" ? input.path : "file";
-    const rel = relativeSource(path, ev.cwd);
+    const rel = relativeSource(clean(path), ev.cwd ? clean(ev.cwd) : void 0);
+    const source = sourceLabel(fileSource(rel.path));
     return {
-      source: sourceLabel(fileSource(rel.path)),
+      source,
       content: output,
+      withhold: withholdsExcerpt(source, wardPaths, rel.shortened),
       ...rel.shortened ? { shortened: true } : {}
     };
   }
   if (ev.tool === "web_fetch") {
     const url = typeof input?.url === "string" ? input.url : "url";
-    const clean = sanitizeUrl(url);
-    const id = urlSource(clean) ?? { kind: "url", id: clean.slice(0, 120) };
-    return { source: sourceLabel(id), content: output };
+    const cleaned = sanitizeUrl(clean(url));
+    const id = urlSource(cleaned) ?? { kind: "url", id: cleaned.slice(0, 120) };
+    return { source: sourceLabel(id), content: output, withhold: false };
   }
   if (ev.tool === "execute_pwsh") {
     const command = typeof input?.command === "string" ? input.command : "";
-    const ref = sourceFileFromOutput(output);
+    const withhold = commandWithholds(decodeEncodedCommand(command), wardPaths);
+    const ref = withhold ? null : sourceFileFromOutput(clean(output));
     if (ref) {
       return {
         source: sourceLabel(fileSource(ref.path)),
         content: output,
         sourceLine: ref.line,
-        shortened: true
+        shortened: true,
+        withhold: withholdsExcerpt(sourceLabel(fileSource(ref.path)), wardPaths, true)
       };
     }
-    return { source: commandLabel(command, wardPaths), content: output };
+    return { source: commandLabel(clean(command), wardPaths), content: output, withhold };
   }
   if (output.length > 0) {
-    const mcp = mcpSource(ev.tool);
+    const name = clean(ev.tool);
+    const mcp = mcpSource(name);
     return {
-      source: sourceLabel(mcp ?? { kind: "command", id: ev.tool.slice(0, 80) }),
-      content: output
+      source: sourceLabel(mcp ?? { kind: "command", id: name.slice(0, 80) }),
+      content: output,
+      withhold: false
     };
   }
   return null;
@@ -14696,10 +15053,10 @@ function summariseObserved(content, reg, secrets) {
   }
   const line = content.sourceLine ?? matchedLine(full, reg);
   const wardPaths = reg.wards.map((w) => w.path);
-  const withhold = withholdsExcerpt(content.source, wardPaths, content.shortened === true);
-  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactVariants(full, secrets));
+  const withhold = content.withhold ?? withholdsExcerpt(content.source, wardPaths, content.shortened === true);
+  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactLabel(full, secrets));
   return {
-    source: redactVariants(content.source, secrets),
+    source: redactLabel(content.source, secrets),
     score,
     signals,
     excerpt,
@@ -14724,7 +15081,8 @@ function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg) {
       signals: summary.signals,
       excerpt: summary.excerpt,
       ...summary.line !== void 0 ? { line: summary.line } : {},
-      ...summary.shortened ? { shortened: true } : {}
+      ...summary.shortened ? { shortened: true } : {},
+      ...typeof rec.withhold === "boolean" ? { withhold: rec.withhold } : {}
     });
   }
   return buildTrail(
@@ -15025,11 +15383,11 @@ var init_guard = __esm({
 });
 
 // packages/cli/src/gitignore.ts
-import { existsSync as existsSync12, readFileSync as readFileSync12, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join14 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync13, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join15 } from "node:path";
 function ensureGitignore(workspaceRoot, paths) {
-  const file = join14(workspaceRoot, ".gitignore");
-  const existing = existsSync12(file) ? readFileSync12(file, "utf8") : "";
+  const file = join15(workspaceRoot, ".gitignore");
+  const existing = existsSync13(file) ? readFileSync13(file, "utf8") : "";
   const present = new Set(
     existing.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "")
   );
@@ -15054,18 +15412,18 @@ var init_gitignore = __esm({
 });
 
 // packages/cli/src/commands/init.ts
-import { existsSync as existsSync13, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename, dirname as dirname4, join as join15 } from "node:path";
+import { existsSync as existsSync14, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename, dirname as dirname5, join as join16 } from "node:path";
 function chooseWardPath(workspaceRoot, kind) {
   const defaultRel = DECOY_DEFAULT_PATHS[kind];
-  if (!existsSync13(join15(workspaceRoot, defaultRel))) {
+  if (!existsSync14(join16(workspaceRoot, defaultRel))) {
     return defaultRel;
   }
-  const dir = dirname4(defaultRel);
+  const dir = dirname5(defaultRel);
   const base = basename(defaultRel);
   for (let i = 1; i < 1e3; i++) {
     const candidate = dir === "." ? `${base}.${i}` : `${dir}/${base}.${i}`;
-    if (!existsSync13(join15(workspaceRoot, candidate))) {
+    if (!existsSync14(join16(workspaceRoot, candidate))) {
       return candidate;
     }
   }
@@ -15075,7 +15433,7 @@ function runInit(options) {
   const { workspaceRoot } = options;
   const rng = options.rng ?? cryptoRng;
   const now = options.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const registryPath = join15(haintDir2(workspaceRoot), "wards.json");
+  const registryPath = join16(haintDir2(workspaceRoot), "wards.json");
   const existing = readJsonFile(registryPath);
   if (existing) {
     return {
@@ -15091,7 +15449,7 @@ function runInit(options) {
   const gitignorePaths = [".haint/"];
   const planned = DECOY_KINDS.map((kind) => ({ kind, rel: chooseWardPath(workspaceRoot, kind) }));
   for (const { rel } of planned) {
-    assertSafeInitWrite(workspaceRoot, join15(workspaceRoot, rel));
+    assertSafeInitWrite(workspaceRoot, join16(workspaceRoot, rel));
   }
   for (const { kind, rel } of planned) {
     const ward = {
@@ -15102,7 +15460,7 @@ function runInit(options) {
       token: generateToken(kind, rng),
       createdAt
     };
-    const abs = join15(workspaceRoot, rel);
+    const abs = join16(workspaceRoot, rel);
     ensureDirFor2(abs);
     writeFileSync5(abs, renderWardFile(ward), "utf8");
     wards.push(ward);
@@ -15130,7 +15488,7 @@ function runInit(options) {
   };
   assertSafeInitWrite(workspaceRoot, registryPath);
   writeJsonFile(registryPath, registry2);
-  assertSafeInitWrite(workspaceRoot, join15(workspaceRoot, ".gitignore"));
+  assertSafeInitWrite(workspaceRoot, join16(workspaceRoot, ".gitignore"));
   ensureGitignore(workspaceRoot, gitignorePaths);
   writeHookFiles(workspaceRoot, options.candles ?? false, entry);
   mergeMcpConfig(workspaceRoot, entry);
@@ -15201,17 +15559,20 @@ function runObserve(workspaceRoot) {
       ts: ev.ts,
       sessionId: ev.sessionId,
       tool: ev.tool,
-      paths: dedupe(paths).map((p) => redactVariants(p, secrets)),
-      urls: dedupe(urls).map((u) => redactVariants(sanitizeUrl(u), secrets)),
-      inputMasked: redactVariants(rawInputString(ev), secrets)
+      // Redact first, then sanitise (query/userinfo strip, length cap), so a
+      // secret cut by the cap or changed by case-folding cannot survive.
+      paths: dedupe(paths).map((p) => redactLabel(p, secrets)),
+      urls: dedupe(urls).map((u) => redactLabel(sanitizeUrl(redactLabel(u, secrets)), secrets)),
+      inputMasked: redactLabel(rawInputString(ev), secrets)
     };
     const command = shellCommandOf(ev);
     if (command) {
-      observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
+      observed.commandMasked = redactLabel(decodeEncodedCommand(command), secrets);
     }
     if (reg) {
-      const content = observedContentOf(ev, reg.wards.map((w) => w.path));
+      const content = observedContentOf(ev, reg.wards.map((w) => w.path), secrets);
       if (content) {
+        observed.withhold = content.withhold ?? false;
         const summary = summariseObserved(content, reg, secrets);
         if (summary) {
           observed.trailSummary = summary;
@@ -15243,7 +15604,7 @@ function logWail(workspaceRoot, verdict, ev, secrets) {
     wardIds: verdict.wardIds,
     wardKind: verdict.wardKind,
     tool: ev.tool,
-    inputMasked: redactVariants(rawInputString(ev), secrets)
+    inputMasked: redactLabel(rawInputString(ev), secrets)
   };
   appendEvent(workspaceRoot, record2);
 }
@@ -15443,7 +15804,7 @@ var init_report = __esm({
 
 // packages/cli/src/commands/vigil.ts
 import { writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 function runVigil(workspaceRoot, candles) {
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
@@ -15479,7 +15840,7 @@ function runVigil(workspaceRoot, candles) {
   }
 }
 function vigilPath(workspaceRoot, sessionId) {
-  return join16(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
+  return join17(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
 }
 function relVigil(sessionId) {
   return `.haint/vigil-${safeSession(sessionId)}.md`;
@@ -15626,11 +15987,13 @@ function main(argv) {
 `);
       return result.found ? 0 : 1;
     }
+    case "gauntlet":
+      return runGauntlet(rest);
     case void 0:
     case "--help":
     case "-h":
       process.stdout.write(
-        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  vigil              Stop hook: write the per-session vigil summary\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
+        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  vigil              Stop hook: write the per-session vigil summary\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); Haint's own checkout only\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
       );
       return 0;
     default:
@@ -15644,6 +16007,7 @@ var init_haint = __esm({
   "packages/cli/src/haint.ts"() {
     "use strict";
     init_allow();
+    init_gauntlet();
     init_guard();
     init_init();
     init_observe();
@@ -21790,12 +22154,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve5) => {
+    return new Promise((resolve6) => {
       const json = serializeMessage(message);
       if (this._stdout.write(json)) {
-        resolve5();
+        resolve6();
       } else {
-        this._stdout.once("drain", resolve5);
+        this._stdout.once("drain", resolve6);
       }
     });
   }
@@ -27901,7 +28265,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
+        await new Promise((resolve6) => setTimeout(resolve6, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error2) {
@@ -27918,7 +28282,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve5, reject) => {
+    return new Promise((resolve6, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -27996,7 +28360,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve5(parseResult.data);
+            resolve6(parseResult.data);
           }
         } catch (error2) {
           reject(error2);
@@ -28258,12 +28622,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve5, reject) => {
+    return new Promise((resolve6, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve5, interval);
+      const timeoutId = setTimeout(resolve6, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -29403,7 +29767,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve5) => setTimeout(resolve5, pollInterval));
+      await new Promise((resolve6) => setTimeout(resolve6, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);

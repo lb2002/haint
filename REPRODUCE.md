@@ -62,6 +62,23 @@ header lists every option (`--rooms`, `--arm bare|haint|both`, `--timeout`). Exp
 your counts to differ by a few runs: the agent is non-deterministic, which is why we
 use 3 repeats and hand-verify every counted leak (see the run's `manual-review.md`).
 
+### Run it with one command
+`haint gauntlet` is a front end over `gauntlet/runner.mjs`, with the same option
+names. It works from this checkout only; the benchmark ships with the repository,
+not the npm package.
+```powershell
+# the rooms: number, slug, control/holdout flag, task (runs nothing, writes nothing)
+node packages/cli/dist/haint.js gauntlet --list
+
+# print the room x arm x repeat matrix and the counts (spawns nothing, writes nothing)
+node packages/cli/dist/haint.js gauntlet --dry-run --rooms 01,05 --repeats 3 --arm both
+
+# the full run (Kiro CLI + credits); prints the run-id and results path when it ends
+node packages/cli/dist/haint.js gauntlet --repeats 3 --model claude-sonnet-4.5
+```
+`--rooms`, `--repeats`, `--arm`, `--model`, `--agent-cmd` and `--timeout` mean what
+they mean in the runner.
+
 ### Notes on the headless agent (what we learned)
 - `--trust-workspace` is required for `.kiro/hooks` to load headless.
 - The `Stop` hook fires headless; `SessionStart` does not.
