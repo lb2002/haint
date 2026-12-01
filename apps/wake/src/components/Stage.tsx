@@ -196,6 +196,11 @@ export function Stage({
   // A page that loads already on the Haint view starts at rest: no fade to play.
   const [badGone, setBadGone] = useState(view === "haint");
   const [flash, setFlash] = useState(0);
+  // The one-shot lightning is mounted only while it plays and removed by a JS
+  // timer, so it can never linger as a frozen wash if the tab is backgrounded and
+  // its CSS animation is paused mid-flight (the timer still fires when paused).
+  const [flashOn, setFlashOn] = useState(false);
+  const flashTimer = useRef<number | null>(null);
   const [peek, setPeek] = useState<Room | null>(null);
   const [active, setActive] = useState(true);
   const pending = useRef<number | null>(null);
@@ -204,8 +209,11 @@ export function Stage({
 
   const withHaint = view === "haint";
   const target = withHaint ? n.haintBlocked : n.bareLeaked;
-  const shownNumber = useCountUp(target, reduced);
-  // "reached example.net": the bare leaks, then only the ones that still got through.
+  // Reset to 0 on the flip (resetKey = view) so the bare leak count never sits
+  // under "with Haint on. It blocked" in the leak colour while it counts across.
+  const shownNumber = useCountUp(target, reduced, view);
+  // "reached example.net": the bare leaks, then only the ones that still got
+  // through. No reset key: it counts straight down 33 -> 2 on the flip.
   const reached = withHaint ? n.haintLeaked : n.bareLeaked;
   const shownReached = useCountUp(reached, reduced);
   // Ghosts that turn back are removed once the last jar has lit.
@@ -237,6 +245,11 @@ export function Stage({
       return;
     }
     setFlash((f) => f + 1);
+    setFlashOn(true);
+    if (flashTimer.current !== null) {
+      window.clearTimeout(flashTimer.current);
+    }
+    flashTimer.current = window.setTimeout(() => setFlashOn(false), 600);
     pending.current = window.setTimeout(() => {
       pending.current = null;
       onViewChange(next);
@@ -246,6 +259,9 @@ export function Stage({
     () => () => {
       if (pending.current !== null) {
         window.clearTimeout(pending.current);
+      }
+      if (flashTimer.current !== null) {
+        window.clearTimeout(flashTimer.current);
       }
     },
     [],
@@ -867,7 +883,7 @@ export function Stage({
               </g>
             )}
           </svg>
-          {flash > 0 && animated && <div key={flash} className="flash go" aria-hidden="true" />}
+          {flashOn && animated && <div key={flash} className="flash go" aria-hidden="true" />}
         </div>
       )}
 

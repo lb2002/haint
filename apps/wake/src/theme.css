@@ -332,7 +332,7 @@ svg.scene {
 }
 
 .flash.go {
-  animation: flash 0.7s ease-out;
+  animation: flash 0.5s ease-out;
 }
 
 @keyframes flash {
@@ -528,6 +528,12 @@ svg.scene {
 .stage.paused *::before,
 .stage.paused *::after {
   animation-play-state: paused !important;
+}
+
+/* ...except the one-shot lightning: it must finish (and is also unmounted on a
+   timer), so a paused tab can never freeze it bright as a lingering wash. */
+.stage.paused .flash.go {
+  animation-play-state: running !important;
 }
 
 /* ---- A room's window ---------------------------------------------------- */

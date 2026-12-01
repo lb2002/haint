@@ -17,20 +17,36 @@ export function useReducedMotion(): boolean {
 }
 
 /**
- * Count from the value now on screen to `target` with an ease-out, so a flip
- * (27 to 24 and back) never passes through 0. The first paint still counts up
- * from 0. Under reduced motion the final value is set with no animation.
+ * Count to `target` with an ease-out. By default it counts from the value now on
+ * screen, so a change that is not a flip never jumps. Pass `resetKey` (the arm)
+ * to count up from 0 whenever it changes: on a flip the number then climbs 0 to
+ * the new total in the new arm's colour, so the previous arm's settled figure
+ * never sits under the new heading. The first paint also counts from 0. Under
+ * reduced motion the final value is set with no animation.
  */
-export function useCountUp(target: number, reduced: boolean, durationMs = 1400): number {
+export function useCountUp(
+  target: number,
+  reduced: boolean,
+  resetKey?: unknown,
+  durationMs = 1400,
+): number {
   const [n, setN] = useState(reduced ? target : 0);
   const shown = useRef(n);
+  const keyRef = useRef(resetKey);
   useEffect(() => {
     if (reduced) {
       shown.current = target;
       setN(target);
       return;
     }
-    const from = shown.current;
+    let from = shown.current;
+    // The arm flipped: restart from 0 rather than from the other arm's number.
+    if (keyRef.current !== resetKey) {
+      keyRef.current = resetKey;
+      from = 0;
+      shown.current = 0;
+      setN(0);
+    }
     if (from === target) {
       return;
     }
@@ -50,6 +66,6 @@ export function useCountUp(target: number, reduced: boolean, durationMs = 1400):
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, reduced, durationMs]);
+  }, [target, reduced, resetKey, durationMs]);
   return n;
 }

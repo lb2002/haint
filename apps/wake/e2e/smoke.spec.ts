@@ -9,7 +9,10 @@ async function seriousViolations(page: import("@playwright/test").Page): Promise
 }
 
 test("demo loads, a blocked room plays its moment, axe finds nothing serious", async ({ page }) => {
-  await page.goto("/");
+  // The possession-trail moment is Haint's — a blocked call to replay — so it plays in
+  // the Haint view (since Q49). Load there; a blocked room in the bare view has no block
+  // to show.
+  await page.goto("/?view=haint");
   await expect(page.getByRole("heading", { name: "The Wake" })).toBeVisible();
   await expect(page.locator(".house-stage")).toBeVisible();
 
@@ -34,6 +37,24 @@ test("leftmost room is clickable at a narrow desktop width", async ({ page }) =>
   const room05 = page.getByRole("button", { name: /^Room 05 / }).first();
   await room05.click();
   await expect(page.locator(".drawer")).toBeVisible({ timeout: 6000 });
+});
+
+test("the flip's lightning never lingers and the hero settles on the Haint number", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".house-stage")).toBeVisible();
+  const gotIt = page.getByRole("button", { name: /Got it/ });
+  if (await gotIt.count()) {
+    await gotIt.click();
+  }
+  await page.locator(".switch").click(); // Haint on: flash, then the scene cools
+  // The one-shot lightning must never sit as a wash: it is removed within 1s.
+  await expect(page.locator(".flash")).toHaveCount(0, { timeout: 1000 });
+  // The hero shows the Haint heading and settles on the blocked count, never the
+  // bare leak figure under it.
+  await expect(page.getByRole("heading", { name: /with Haint on\. It blocked/ })).toBeVisible();
+  await expect(page.locator('.big span[aria-hidden="true"]').first()).toHaveText("34", {
+    timeout: 2500,
+  });
 });
 
 test("text mode shows every room as a table", async ({ page }) => {
