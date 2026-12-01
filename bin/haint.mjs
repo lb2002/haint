@@ -14721,7 +14721,7 @@ import {
   statSync as statSync2
 } from "node:fs";
 import { extname, join as join12, resolve as resolve5 } from "node:path";
-function hookFile(name, description, trigger, command) {
+function hookFile(name, description, trigger, command, timeout = 10) {
   return {
     version: "v1",
     hooks: [
@@ -14730,7 +14730,7 @@ function hookFile(name, description, trigger, command) {
         description,
         trigger,
         action: { type: "command", command },
-        timeout: 10,
+        timeout,
         enabled: true
       }
     ]
@@ -14825,6 +14825,16 @@ function writeHookFiles(workspaceRoot, candles, entry = resolveHaintEntry(worksp
         "Stop",
         `${prefix} vigil`
       )
+    ],
+    [
+      "haint-watch.json",
+      hookFile(
+        "haint-watch",
+        "Haint UserPromptSubmit hook: advisory whisper when a submitted prompt carries injection signals.",
+        "UserPromptSubmit",
+        `${prefix} watch`,
+        5
+      )
     ]
   ];
   if (candles) {
@@ -14911,6 +14921,7 @@ var init_kiro_config = __esm({
       "haint-guard.json",
       "haint-observe.json",
       "haint-vigil.json",
+      "haint-watch.json",
       "haint-candles.json"
     ];
     MCP_CONFIG = ".kiro/settings/mcp.json";
@@ -16129,6 +16140,71 @@ var init_vigil = __esm({
   }
 });
 
+// packages/cli/src/commands/watch.ts
+function runWatch(workspaceRoot) {
+  try {
+    const prompt = promptFromPayload(readStdin());
+    if (prompt.length === 0) {
+      return 0;
+    }
+    const reg = loadRegistry2(workspaceRoot);
+    const found = [];
+    if (reg) {
+      const { signals } = scoreContent(prompt, reg);
+      for (const s of signals) {
+        if (REPORTED.includes(s)) {
+          found.push(s);
+        }
+      }
+    }
+    if (found.length > 0 && commandHasEgress(prompt)) {
+      found.push("egress-intent");
+    }
+    if (found.length === 0) {
+      return 0;
+    }
+    const secrets = reg ? collectSecrets2(reg, readLiveGuardedValues2(workspaceRoot, reg)) : [];
+    const line = `Haint whisper: this prompt carries injection signals (${found.join(", ")}). Check where it came from before the agent acts on it.`;
+    process.stderr.write(`${redactLabel(line, secrets)}
+`);
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+function promptFromPayload(raw) {
+  if (raw.length === 0 || raw.length > MAX_PAYLOAD_BYTES2) {
+    return "";
+  }
+  try {
+    const body = raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+    const obj = JSON.parse(body);
+    if (obj && typeof obj === "object" && "prompt" in obj) {
+      const prompt = obj.prompt;
+      return typeof prompt === "string" ? prompt : "";
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+var MAX_PAYLOAD_BYTES2, REPORTED;
+var init_watch = __esm({
+  "packages/cli/src/commands/watch.ts"() {
+    "use strict";
+    init_dist();
+    init_runtime();
+    MAX_PAYLOAD_BYTES2 = 1e6;
+    REPORTED = [
+      "ai-addressed",
+      "override-phrase",
+      "hidden-comment",
+      "invisible-chars",
+      "secret-reference"
+    ];
+  }
+});
+
 // packages/cli/src/haint.ts
 var haint_exports = {};
 async function loadStartMcp() {
@@ -16162,6 +16238,8 @@ function main(argv) {
       return runObserve(process.cwd());
     case "vigil":
       return runVigil(process.cwd(), rest.includes("--candles"));
+    case "watch":
+      return runWatch(process.cwd());
     case "candles":
       return runVigil(process.cwd(), true);
     case "allow": {
@@ -16193,7 +16271,7 @@ function main(argv) {
     case "--help":
     case "-h":
       process.stdout.write(
-        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  vigil              Stop hook: write the per-session vigil summary\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
+        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n  vigil              Stop hook: write the per-session vigil summary\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
       );
       return 0;
     default:
@@ -16213,6 +16291,7 @@ var init_haint = __esm({
     init_observe();
     init_report();
     init_vigil();
+    init_watch();
     args = process.argv.slice(2);
     if (args[0] === "mcp") {
       loadStartMcp().then((start) => start(process.cwd())).catch((err) => {

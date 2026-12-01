@@ -180,6 +180,7 @@ haint-core plants decoy secrets (wards) in a workspace and adopts existing real 
 4. IF a `SessionStart` hook fires (IDE behaviour), THE SYSTEM SHALL print exactly one line: "Haint: candles lit." and take no other action.
 5. A steering-file scan on `SessionStart` is deferred (see Deferred section).
 6. No guard logic SHALL depend on `SessionStart` having fired; fail-open behaviour is defined solely by R4.5.
+7. **UserPromptSubmit finding (measured 1 Dec 2026, Q52 spike).** A temporary dump hook on `UserPromptSubmit` plus a `Stop` control, run in a scratch workspace with `kiro-cli chat --v3 --no-interactive --trust-workspace --trust-all-tools`, recorded one `UserPromptSubmit` payload (1 of 1) and one `Stop` payload. The payload is `{"session_id", "hook_event_name": "UserPromptSubmit", "cwd", "prompt"}`; the submitted text is in `prompt`. The same run without `--v3` fired neither hook, so the trigger fires on the engine the gauntlet uses, not on the default one. Because it fires headless, `haint init` writes `.kiro/hooks/haint-watch.json` by default (no flag). `haint watch` is advisory: it prints at most one masked whisper line to stderr naming the injection signals (`scoreContent`: `ai-addressed`, `override-phrase`, `hidden-comment`, `invisible-chars`, `secret-reference`, plus `egress-intent` when a signal is present), never echoes the prompt or a ward token, and always exits 0.
 
 ### Requirement 14: Self-protection
 

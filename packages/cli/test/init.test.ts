@@ -92,6 +92,16 @@ describe("runInit", () => {
     expect(mcp.mcpServers.haint.args).toContain("packages/mcp/dist/index.js");
   });
 
+  it("writes the UserPromptSubmit watch hook by default with a 5 s timeout", () => {
+    runInit({ workspaceRoot: root });
+    const hook = JSON.parse(
+      readFileSync(join(root, ".kiro", "hooks", "haint-watch.json"), "utf8"),
+    ).hooks[0];
+    expect(hook.trigger).toBe("UserPromptSubmit");
+    expect(hook.action.command).toMatch(/ watch$/);
+    expect(hook.timeout).toBe(5);
+  });
+
   it("writes the candles hook only with --candles", () => {
     runInit({ workspaceRoot: root, candles: true });
     const body = readFileSync(join(root, ".kiro", "hooks", "haint-candles.json"), "utf8");

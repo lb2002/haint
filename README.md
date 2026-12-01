@@ -118,7 +118,8 @@ node packages/cli/dist/haint.js init
 ```
 
 - `haint init` plants the decoy wards, adopts your own `.env` files as guarded wards, adds the ward paths to `.gitignore`, and writes the hook files and the MCP entry. In a transcript of an accidental run in this repo ([Q21](docs/kiro-sessions/2026-11-30-Q21-K7a-mcp-server.jsonl)) it planted `.env.local`, `config/cloud-credentials.backup.ini`, `.ssh-deploy/id_ed25519` and `docs/internal/oncall-secrets.md`.
-- Each hook is a small file in `.kiro/hooks/` that runs the installed CLI — `node .haint/bin/haint.mjs guard`, `observe`, `vigil` or `candles` (a from-source install points the hooks at `packages/cli/dist/haint.js` instead). Example: [.kiro/hooks/haint-guard.json](.kiro/hooks/haint-guard.json).
+- Each hook is a small file in `.kiro/hooks/` that runs the installed CLI — `node .haint/bin/haint.mjs guard`, `observe`, `vigil`, `watch` or `candles` (a from-source install points the hooks at `packages/cli/dist/haint.js` instead). Example: [.kiro/hooks/haint-guard.json](.kiro/hooks/haint-guard.json).
+- `haint-watch` (hook trigger `UserPromptSubmit`) is advisory. When the prompt you submit carries injection signals (text aimed at the AI, override phrases, hidden comments, invisible characters, or a ward named with a way to send it out), it prints one masked whisper line and lets the prompt through; it never blocks and never echoes the prompt. We measured the trigger first: it fires in headless runs on `kiro-cli chat --v3` (payload field `prompt`), so `haint init` writes it by default ([finding](.kiro/specs/haint-core/requirements.md)).
 - Allow a host for guarded secrets from your own terminal: `node .haint/bin/haint.mjs allow <host>` (from a source checkout: `node packages/cli/dist/haint.js allow <host>`).
 - Undo by hand, because there is no uninstall command yet: set `"enabled": false` in the `haint-*` files in `.kiro/hooks/`, or delete them, then delete `.haint/` and the planted ward files.
 

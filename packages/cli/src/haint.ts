@@ -6,6 +6,7 @@ import { runInit } from "./commands/init.js";
 import { runObserve } from "./commands/observe.js";
 import { runReport, runTrail } from "./commands/report.js";
 import { runVigil } from "./commands/vigil.js";
+import { runWatch } from "./commands/watch.js";
 
 type StartMcp = (workspaceRoot: string) => Promise<void>;
 
@@ -48,6 +49,9 @@ function main(argv: string[]): number {
     case "vigil":
       // Stop hook entry (or SessionStart stand-in with --candles).
       return runVigil(process.cwd(), rest.includes("--candles"));
+    case "watch":
+      // UserPromptSubmit hook entry. Advisory: one stderr whisper, always exits 0.
+      return runWatch(process.cwd());
     case "candles":
       // SessionStart hook entry: print the confirmation and exit (R13.4).
       return runVigil(process.cwd(), true);
@@ -83,6 +87,7 @@ function main(argv: string[]): number {
           "  init [--candles]   Plant wards and register hooks in the current workspace\n" +
           "  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n" +
           "  observe            PostToolUse hook: log tool calls and record wails\n" +
+          "  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n" +
           "  vigil              Stop hook: write the per-session vigil summary\n" +
           "  trail <id>         Show the possession trail for a haunting\n" +
           "  report <id>        Print a Markdown incident report for a haunting\n" +

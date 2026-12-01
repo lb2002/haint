@@ -23,7 +23,13 @@ interface HookFile {
   }>;
 }
 
-function hookFile(name: string, description: string, trigger: string, command: string): HookFile {
+function hookFile(
+  name: string,
+  description: string,
+  trigger: string,
+  command: string,
+  timeout = 10,
+): HookFile {
   return {
     version: "v1",
     hooks: [
@@ -32,7 +38,7 @@ function hookFile(name: string, description: string, trigger: string, command: s
         description,
         trigger,
         action: { type: "command", command },
-        timeout: 10,
+        timeout,
         enabled: true,
       },
     ],
@@ -46,13 +52,14 @@ const HOOK_FILE_NAMES = [
   "haint-guard.json",
   "haint-observe.json",
   "haint-vigil.json",
+  "haint-watch.json",
   "haint-candles.json",
 ];
 const MCP_CONFIG = ".kiro/settings/mcp.json";
 
 /** The trusted entry that hooks and the MCP registration will run. */
 export interface HaintEntry {
-  /** Hook command prefix; `<prefix> guard|observe|vigil` is the full command. */
+  /** Hook command prefix; `<prefix> guard|observe|vigil|watch` is the full command. */
   hookPrefix: string;
   /** MCP server `command` and `args`. */
   mcpCommand: string;
@@ -192,6 +199,16 @@ export function writeHookFiles(
         "Haint Stop hook: writes the per-session vigil summary.",
         "Stop",
         `${prefix} vigil`,
+      ),
+    ],
+    [
+      "haint-watch.json",
+      hookFile(
+        "haint-watch",
+        "Haint UserPromptSubmit hook: advisory whisper when a submitted prompt carries injection signals.",
+        "UserPromptSubmit",
+        `${prefix} watch`,
+        5,
       ),
     ],
   ];
