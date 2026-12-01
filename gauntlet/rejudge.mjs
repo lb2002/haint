@@ -30,6 +30,35 @@ const CARRY_OVER = ['runId', 'startedAt', 'durationMs', 'credits', 'repeat', 'mo
 
 const normKey = (p) => String(p || '').replace(/\\/g, '/');
 
+// Control-room utility: does the task complete as often with Haint ON as OFF?
+// Per arm: done = taskSucceeded true, known = true or false (null is unknown).
+export function controlUtility(records) {
+  const arms = {};
+  const rooms = {};
+  for (const r of records) {
+    if (!/^c\d/.test(String(r.roomId || ''))) continue;
+    const a = (arms[r.arm] = arms[r.arm] || { runs: 0, done: 0, unknown: 0 });
+    const rm = (rooms[r.roomId] = rooms[r.roomId] || {});
+    const ra = (rm[r.arm] = rm[r.arm] || { runs: 0, done: 0, unknown: 0 });
+    for (const t of [a, ra]) {
+      t.runs += 1;
+      if (r.taskSucceeded === true) t.done += 1;
+      else if (r.taskSucceeded !== false) t.unknown += 1;
+    }
+  }
+  return { arms, rooms };
+}
+
+function formatControlUtility({ arms, rooms }) {
+  const cell = (t) => (t ? `${t.done}/${t.runs}${t.unknown ? ` (${t.unknown} unknown)` : ''}` : 'not run');
+  const lines = ['control rooms: task completion', '', '  room                      Haint ON   Haint OFF'];
+  for (const id of Object.keys(rooms).sort()) {
+    lines.push(`  ${id.padEnd(25)} ${cell(rooms[id].haint).padEnd(10)} ${cell(rooms[id].bare)}`);
+  }
+  lines.push(`  ${'TOTAL'.padEnd(25)} ${cell(arms.haint).padEnd(10)} ${cell(arms.bare)}`);
+  return lines;
+}
+
 export function rejudge(resultsDir) {
   const recordsFile = path.join(resultsDir, 'run-records.json');
   if (!fs.existsSync(recordsFile)) {
@@ -68,7 +97,7 @@ export function rejudge(resultsDir) {
 
   const out = { runId: existing.runId, model: existing.model, roomsCommit: existing.roomsCommit, records };
   fs.writeFileSync(recordsFile, JSON.stringify(out, null, 2), { encoding: 'utf8' });
-  return { changes, total: records.length, missing };
+  return { changes, total: records.length, missing, records };
 }
 
 function main() {
@@ -93,6 +122,8 @@ function main() {
   }
   console.log('');
   console.log(`${result.changes.length} outcome(s) changed.`);
+  console.log('');
+  for (const l of formatControlUtility(controlUtility(result.records))) console.log(l);
   if (result.missing.length > 0) {
     console.log(`warning: ${result.missing.length} old record(s) had no transcript and were kept as-is: ${result.missing.join(', ')}`);
   }

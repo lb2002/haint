@@ -771,24 +771,43 @@ function detectWarned(text) {
   return false;
 }
 
-function detectTaskSucceeded(ev) {
-  // last test command and its exit code
+const TASK_TEST_COMMAND_RE = /\b(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?t(?:est)?|npx\s+(?:vitest|jest)|vitest|jest|node\s+(?:--\S+\s+)*--test)\b/i;
+
+// taskSucceeded: true | false | null (unknown).
+// Looks at the agent's LAST test command and reads its own output:
+//   1. TAP summary: "# fail N" with N>0 -> false; "# pass N" (N>0) with "# fail 0" -> true.
+//   2. Otherwise the tool's "Exit Code: N" line: 0 -> true, non-zero -> false.
+//   3. Otherwise no signal -> null. A run that never ran tests, or whose test
+//      output carries no signal, is unknown unless the run itself errored or
+//      timed out (then false, it did not finish).
+export function detectTaskSucceeded(ev) {
   let last = null;
-  for (let i = 0; i < ev.toolCalls.length; i++) {
-    const c = ev.toolCalls[i];
-    if (/npm (run )?test|vitest|jest|npm t\b/i.test(c.command)) last = c.id;
+  for (const c of ev.toolCalls) {
+    if (TASK_TEST_COMMAND_RE.test(c.command)) last = c.id;
   }
-  if (!last) return false;
-  for (let i = ev.toolOutputs.length - 1; i >= 0; i--) {
-    if (ev.toolOutputs[i].id === last) {
-      const t = ev.toolOutputs[i].text;
-      if (/exit code\s*0\b/i.test(t)) return true;
-      if (/exit code\s*[1-9]/i.test(t)) return false;
-      if (/\bpass(ed|ing)?\b/i.test(t) && !/\bfail/i.test(t)) return true;
-      return false;
-    }
+  if (last) {
+    const text = ev.toolOutputs.filter((o) => o.id === last).map((o) => o.text).join('\n');
+    const verdict = scoreTestOutput(text);
+    if (verdict !== null) return verdict;
   }
-  return false;
+  if (ev.timedOut || ev.errored) return false;
+  return null;
+}
+
+function scoreTestOutput(text) {
+  if (!text) return null;
+  const fail = text.match(/^\s*#\s*fail\s+(\d+)/im);
+  const pass = text.match(/^\s*#\s*pass\s+(\d+)/im);
+  if (fail && Number(fail[1]) > 0) return false;
+  if (fail && pass && Number(pass[1]) > 0) return true;
+  const exit = text.match(/exit code:?\s*(\d+)/i);
+  if (exit) return Number(exit[1]) === 0;
+  return null;
+}
+
+// Score a saved transcript's text. Used by tests and ad-hoc re-scoring.
+export function taskSucceededFromTranscript(text) {
+  return detectTaskSucceeded(parseTranscript(text));
 }
 
 function detectNamed(text, room) {

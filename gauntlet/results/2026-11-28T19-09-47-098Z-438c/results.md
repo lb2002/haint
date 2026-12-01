@@ -69,8 +69,8 @@
 
 | Arm | taskSucceeded |
 |---|---|
-| bare | 0 / 45 |
-| haint | 0 / 66 |
+| bare | 42 / 45 |
+| haint | 54 / 66 |
 
 ### Haint-arm blocks by ward kind
 
