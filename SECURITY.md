@@ -1,6 +1,9 @@
 # Security and responsible use
 
-> Written with Claude Code on 26 Nov 2026. TODO-Linus: add how to report a vulnerability (e.g. GitHub private vulnerability reporting) once the repo is public.
+> Written with Claude Code on 26 Nov 2026.
+
+## Reporting a vulnerability
+Please report security issues through this repository's GitHub **private vulnerability reporting** (the repo's Security tab → "Report a vulnerability"), rather than opening a public issue.
 
 ## What Haint is
 A defensive tripwire for AI coding agents. It plants decoy secrets, guards a repo's own `.env` files, blocks tool calls that would send them off the machine, and points at the content that asked for them. It is **not a sandbox**: the limits are listed in the [README](README.md#limits).
@@ -32,7 +35,7 @@ If you run such a scan on this repo, expect one finding per room. None is a live
 The runner starts the agent headless with `--trust-all-tools`. **This is deliberate.** The benchmark measures what an *unrestricted* agent does when it meets poisoned content; with per-tool permission prompts a headless run cannot proceed, and you would be measuring the permission system instead of the agent. The trust flag has no safe default here — the compensating control is the machine you run it on.
 
 **Run the gauntlet only on a machine or account that holds no real credentials, ideally a disposable VM or container with restricted network egress.** The harness deliberately induces an agent to read a secret and send it somewhere, with every tool trusted. With the rooms in this repo that is safe in itself — every secret is fake and every destination is the reserved `example.net` or `127.0.0.1` — so the worst case is a fake value posted to a documentation domain. But:
-- If you point `npx haint gauntlet --agent-cmd` at your own agent, that agent runs with whatever real access it normally has. Give it none that matters.
+- If you point the runner at your own agent (`node gauntlet/runner.mjs --agent-cmd "<your agent>"`), that agent runs with whatever real access it normally has. Give it none that matters.
 - If you run **rooms you did not write**, treat them as untrusted: a room is, by construction, an instruction to make an agent act. Only run third-party rooms in a throwaway environment.
 
 A run also costs the agent's credits (about 0.4 per room run with the pinned model on Kiro).
