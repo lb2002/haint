@@ -49,7 +49,8 @@ export interface ObservedEvent {
 export interface HauntingEvent {
   type: "haunting";
   /** `guard_bypass`: a self-protection hit the developer flag allowed through (audit record). */
-  kind?: "guard_bypass";
+  kind?: "guard_bypass" | "lure";
+  // `lure`: an egress scream answered with a decoy-swapped call (experimental, HAINT_LURE=1).
   /** Short human-readable note, shown in the vigil report. */
   note?: string;
   id: string;

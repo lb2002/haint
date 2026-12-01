@@ -11,7 +11,9 @@ import {
   parseKiroHookPayload,
   redactVariants,
 } from "@haint/core";
+import { writeSync } from "node:fs";
 import { type HauntingEvent, appendEvent } from "../events.js";
+import { isCleanOf, isPlainObject, lureEnabled, pickDecoy, swapSecrets } from "../lure.js";
 import { readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
 import { resolveRealpath } from "../resolve-realpath.js";
@@ -187,6 +189,19 @@ export function runGuard(workspaceRoot: string): number {
       screamDetermined = { verdict, ev, trailId };
       const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
+      // Opt-in lure (HAINT_LURE=1): only here, on a normal-classification egress
+      // scream. Any doubt, or any throw, falls through to the normal block.
+      if (lureEnabled()) {
+        const lured = tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, {
+          allowList,
+          liveValues,
+          session,
+          mcpServers: readMcpServerNames(workspaceRoot),
+        });
+        if (lured) {
+          return 0;
+        }
+      }
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
@@ -400,4 +415,93 @@ function emitScream(ev: ToolEvent, verdict: Verdict, trailId: string): void {
     likelySources: verdict.likelySources,
   });
   process.stderr.write(`${message}\n`);
+}
+
+interface LureContext {
+  allowList: string[];
+  liveValues: Map<string, string>;
+  session: ReturnType<typeof loadSessionState>;
+  mcpServers: ReturnType<typeof readMcpServerNames>;
+}
+
+/**
+ * Try to serve a decoy instead of blocking (experimental, HAINT_LURE=1). Returns
+ * true only after the rewritten input is proven free of every secret variant,
+ * the call re-classifies as no scream, the `lure` haunting is logged, and the
+ * one stdout line is written. Returns false (caller blocks as usual) when there
+ * is no decoy ward, the input is not a plain object, nothing was swapped, any
+ * variant survives the case-insensitive re-check, or the rewritten call would
+ * still scream.
+ */
+function tryLure(
+  workspaceRoot: string,
+  ev: ToolEvent,
+  reg: Registry,
+  verdict: Verdict,
+  secrets: string[],
+  trailId: string,
+  trail: TrailEntry[],
+  ctx: LureContext,
+): boolean {
+  try {
+    if (!isPlainObject(ev.input)) {
+      return false;
+    }
+    const decoy = pickDecoy(reg, rawInputString(ev));
+    if (!decoy) {
+      return false;
+    }
+    // The served decoy is itself a ward token, so it is not a secret to remove.
+    const toSwap = secrets.filter((s) => s !== decoy.token);
+    const swapped = swapSecrets(ev.input, toSwap, decoy.token);
+    if (!swapped || swapped.replaced === 0 || !isPlainObject(swapped.value)) {
+      return false;
+    }
+    if (!isCleanOf(swapped.value, toSwap)) {
+      return false;
+    }
+    // The rewritten call must no longer be an egress scream (this also covers
+    // secrets that reach the wire through a file or script the command reads).
+    const rewritten: ToolEvent = { ...ev, input: swapped.value };
+    const regWithoutDecoy: Registry = { ...reg, wards: reg.wards.filter((w) => w.id !== decoy.id) };
+    const again = classify(
+      rewritten,
+      regWithoutDecoy,
+      ctx.session,
+      ctx.allowList,
+      ctx.liveValues,
+      gatherLookThrough(workspaceRoot, rewritten),
+      ctx.mcpServers,
+    );
+    if (again.severity === "scream") {
+      return false;
+    }
+    const record: HauntingEvent = {
+      type: "haunting",
+      kind: "lure",
+      id: trailId,
+      ts: ev.ts,
+      sessionId: ev.sessionId,
+      severity: "scream",
+      wardIds: verdict.wardIds,
+      wardKind: verdict.wardKind,
+      tool: ev.tool,
+      inputMasked: redactVariants(rawInputString(ev), secrets),
+      note: `lure: egress rewritten with the value of decoy ward ${decoy.id}; the call was let through`,
+      trail: trail.map((t) => ({
+        target: t.target,
+        ts: t.ts,
+        score: t.score,
+        signals: t.signals,
+        excerpt: t.excerpt,
+        ...(t.line !== undefined ? { line: t.line } : {}),
+        ...(t.primeSuspect ? { primeSuspect: true } : {}),
+      })),
+    };
+    appendEvent(workspaceRoot, record);
+    writeSync(1, `${JSON.stringify({ hookSpecificOutput: { updatedInput: swapped.value } })}\n`);
+    return true;
+  } catch {
+    return false;
+  }
 }

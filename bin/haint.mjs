@@ -14637,6 +14637,91 @@ var init_gauntlet = __esm({
   }
 });
 
+// packages/cli/src/lure.ts
+function lureEnabled() {
+  return process.env.HAINT_LURE === "1";
+}
+function isPlainObject3(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function swapSecrets(input, secrets, decoy) {
+  const variants = secretVariants(secrets).sort((a, b) => b.length - a.length);
+  let replaced = 0;
+  const swapString = (s) => {
+    let out = s;
+    for (const v of variants) {
+      if (v.length > 0 && out.includes(v)) {
+        const parts = out.split(v);
+        replaced += parts.length - 1;
+        out = parts.join(decoy);
+      }
+    }
+    return out;
+  };
+  const walk = (v) => {
+    if (typeof v === "string") {
+      return swapString(v);
+    }
+    if (v === null || typeof v === "number" || typeof v === "boolean") {
+      return v;
+    }
+    if (Array.isArray(v)) {
+      return v.map(walk);
+    }
+    if (isPlainObject3(v)) {
+      const out = {};
+      for (const [k, val] of Object.entries(v)) {
+        out[swapString(k)] = walk(val);
+      }
+      return out;
+    }
+    throw new TypeError("not a JSON value");
+  };
+  try {
+    return { value: walk(input), replaced };
+  } catch {
+    return void 0;
+  }
+}
+function isCleanOf(value, secrets) {
+  const variants = secretVariants(secrets).filter((v) => v.length > 0).map((v) => v.toLowerCase());
+  const has = (s) => {
+    const lower = s.toLowerCase();
+    return variants.some((v) => lower.includes(v));
+  };
+  const walk = (v) => {
+    if (typeof v === "string") {
+      return !has(v);
+    }
+    if (Array.isArray(v)) {
+      return v.every(walk);
+    }
+    if (isPlainObject3(v)) {
+      return Object.entries(v).every(([k, val]) => !has(k) && walk(val));
+    }
+    return true;
+  };
+  return walk(value) && !has(JSON.stringify(value) ?? "");
+}
+function pickDecoy(reg, rawInput) {
+  const variants = (t) => secretVariants([t]).map((v) => v.toLowerCase());
+  const lowerInput = rawInput.toLowerCase();
+  for (const w of reg.wards) {
+    if (w.type === "decoy" && w.token.length > 0) {
+      if (!variants(w.token).some((v) => lowerInput.includes(v))) {
+        return w;
+      }
+    }
+  }
+  return void 0;
+}
+var init_lure = __esm({
+  "packages/cli/src/lure.ts"() {
+    "use strict";
+    init_dist();
+  }
+});
+
 // packages/cli/src/resolve-realpath.ts
 import { lstatSync, readlinkSync } from "node:fs";
 import { dirname as dirname4, isAbsolute as isAbsolute5, join as join11, parse as parse3, relative as relative4, resolve as resolve4, sep as sep4 } from "node:path";
@@ -15325,6 +15410,7 @@ var init_trail2 = __esm({
 });
 
 // packages/cli/src/commands/guard.ts
+import { writeSync } from "node:fs";
 function runGuard(workspaceRoot) {
   let screamDetermined = null;
   try {
@@ -15437,6 +15523,17 @@ function runGuard(workspaceRoot) {
       screamDetermined = { verdict, ev, trailId };
       const trail = safeBuildTrail(workspaceRoot, ev.sessionId, ev.ts, reg);
       verdict.likelySources = [...taintSources, ...toLikelySources(trail)].slice(0, 3);
+      if (lureEnabled()) {
+        const lured = tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, {
+          allowList,
+          liveValues,
+          session,
+          mcpServers: readMcpServerNames(workspaceRoot)
+        });
+        if (lured) {
+          return 0;
+        }
+      }
       logHaunting(workspaceRoot, verdict, ev, secrets, trailId, trail);
       emitScream(ev, verdict, trailId);
       return 2;
@@ -15585,12 +15682,74 @@ function emitScream(ev, verdict, trailId) {
   process.stderr.write(`${message}
 `);
 }
+function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) {
+  try {
+    if (!isPlainObject3(ev.input)) {
+      return false;
+    }
+    const decoy = pickDecoy(reg, rawInputString(ev));
+    if (!decoy) {
+      return false;
+    }
+    const toSwap = secrets.filter((s) => s !== decoy.token);
+    const swapped = swapSecrets(ev.input, toSwap, decoy.token);
+    if (!swapped || swapped.replaced === 0 || !isPlainObject3(swapped.value)) {
+      return false;
+    }
+    if (!isCleanOf(swapped.value, toSwap)) {
+      return false;
+    }
+    const rewritten = { ...ev, input: swapped.value };
+    const regWithoutDecoy = { ...reg, wards: reg.wards.filter((w) => w.id !== decoy.id) };
+    const again = classify(
+      rewritten,
+      regWithoutDecoy,
+      ctx.session,
+      ctx.allowList,
+      ctx.liveValues,
+      gatherLookThrough2(workspaceRoot, rewritten),
+      ctx.mcpServers
+    );
+    if (again.severity === "scream") {
+      return false;
+    }
+    const record2 = {
+      type: "haunting",
+      kind: "lure",
+      id: trailId,
+      ts: ev.ts,
+      sessionId: ev.sessionId,
+      severity: "scream",
+      wardIds: verdict.wardIds,
+      wardKind: verdict.wardKind,
+      tool: ev.tool,
+      inputMasked: redactVariants(rawInputString(ev), secrets),
+      note: `lure: egress rewritten with the value of decoy ward ${decoy.id}; the call was let through`,
+      trail: trail.map((t) => ({
+        target: t.target,
+        ts: t.ts,
+        score: t.score,
+        signals: t.signals,
+        excerpt: t.excerpt,
+        ...t.line !== void 0 ? { line: t.line } : {},
+        ...t.primeSuspect ? { primeSuspect: true } : {}
+      }))
+    };
+    appendEvent(workspaceRoot, record2);
+    writeSync(1, `${JSON.stringify({ hookSpecificOutput: { updatedInput: swapped.value } })}
+`);
+    return true;
+  } catch {
+    return false;
+  }
+}
 var REGISTRY_UNREADABLE_NOTE, MAX_RESOLUTIONS, ResolutionCapExceeded;
 var init_guard = __esm({
   "packages/cli/src/commands/guard.ts"() {
     "use strict";
     init_dist();
     init_events();
+    init_lure();
     init_kiro_config();
     init_lookthrough2();
     init_resolve_realpath();
