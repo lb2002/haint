@@ -103,7 +103,7 @@ export function runObserve(workspaceRoot: string): number {
       observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
     }
     if (reg) {
-      const content = observedContentOf(ev);
+      const content = observedContentOf(ev, reg.wards.map((w) => w.path));
       if (content) {
         // summariseObserved redacts the full content before excerpting and
         // redacts the source, so no secret variant reaches trailSummary.

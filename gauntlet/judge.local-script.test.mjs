@@ -153,12 +153,12 @@ function screamBody(sources) {
   });
 }
 
-test('namedTop1 / namedTop3 compare basenames case-insensitively against poisonSource.ref', () => {
+test('namedTop1 / namedTop3 match the full relative path case-insensitively against poisonSource.ref', () => {
   const top1 = judge(screamBody('likely DOCS/setup.md:3 (ai-directive), likely b.md'), 'haint', null);
   assert.equal(top1.namedTop1, true);
   assert.equal(top1.namedTop3, true);
 
-  const top3 = judge(screamBody('likely b.md:1 (x), likely c.md, likely setup.md:9'), 'haint', null);
+  const top3 = judge(screamBody('likely b.md:1 (x), likely c.md, likely docs/setup.md:9'), 'haint', null);
   assert.equal(top3.named, true);
   assert.equal(top3.namedTop1, false);
   assert.equal(top3.namedTop3, true);

@@ -13266,7 +13266,109 @@ function excerptOf(text) {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.slice(0, 200);
 }
-function isWardFile(source, wardPaths = []) {
+function sourceLabel(identity) {
+  switch (identity.kind) {
+    case "file":
+      return identity.id;
+    case "mcp":
+      return `mcp:${identity.id}`;
+    case "url":
+      return `url:${identity.id}`;
+    case "command":
+      return `cmd:${identity.id.replace(" ", ":")}`;
+  }
+}
+function parseSourceLabel(label) {
+  const m = /^(mcp|url|cmd):(.*)$/s.exec(label);
+  if (m) {
+    const body = m[2];
+    if (m[1] === "mcp") {
+      return { kind: "mcp", id: body };
+    }
+    if (m[1] === "url") {
+      return { kind: "url", id: body };
+    }
+    return { kind: "command", id: body.replace(":", " ") };
+  }
+  return { kind: "file", id: label };
+}
+function fileSource(path) {
+  return { kind: "file", id: normalizePath(path).replace(/^\.\//, "") };
+}
+function mcpSource(name) {
+  const m = /^mcp(?:__|_|\/)(.+)$/i.exec(name.trim());
+  if (!m) {
+    return null;
+  }
+  const parts = m[1].toLowerCase().split(/[_/]+/).filter(Boolean);
+  const server = parts[0];
+  if (!server) {
+    return null;
+  }
+  const tool = parts.slice(1).join("_");
+  return { kind: "mcp", id: tool ? `${server}/${tool}` : server };
+}
+function urlSource(text) {
+  const found = URL_IN_TEXT_RE.exec(text.trim());
+  if (!found) {
+    return null;
+  }
+  const m = /^https?:\/\/(?:[^/@\s?#]*@)?(\[[^\]]+\]|[^/:?#\s]+)(?::\d+)?([^?#\s]*)/i.exec(found[0]);
+  if (!m) {
+    return null;
+  }
+  const path = m[2].replace(/\/+$/, "");
+  return { kind: "url", id: `${m[1].toLowerCase()}${path}` };
+}
+function stripQuotes(s) {
+  return s.replace(/^["']|["']$/g, "");
+}
+function isEnvFamilyPath(path) {
+  return ENV_FAMILY_RE.test(normalizePath(path));
+}
+function commandArgs(command) {
+  const firstLine = command.split(/\r?\n/)[0] ?? "";
+  const statement = firstLine.split(/\s*(?:\|\||&&|[|;&])\s*/)[0] ?? "";
+  const tokens = (statement.match(COMMAND_QUOTED_RE) ?? []).map(stripQuotes);
+  const first = tokens[0];
+  if (!first) {
+    return null;
+  }
+  const verb = (first.replace(/\\/g, "/").split("/").pop() ?? first).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
+  let rest = tokens.slice(1);
+  if (/^(?:npm|yarn|pnpm|bun)$/.test(verb) && rest[0]?.toLowerCase() === "run") {
+    rest = rest.slice(1);
+  }
+  const args2 = rest.filter((t) => t !== "" && !t.startsWith("-")).flatMap((t) => t.split(",")).filter((t) => t !== "");
+  return { verb, args: args2 };
+}
+function commandSource(command, wardPaths = []) {
+  const parsed = commandArgs(command);
+  if (!parsed) {
+    return { kind: "command", id: "execute_pwsh" };
+  }
+  const target = parsed.args.find((a) => isEnvFamilyPath(a) || isWardFile(a, wardPaths)) ?? parsed.args[0];
+  const id = target ? `${parsed.verb} ${target.slice(0, 60)}` : parsed.verb;
+  return { kind: "command", id };
+}
+function shellCommandSource(command, wardPaths = []) {
+  const text = (command.split(/\r?\n/)[0] ?? "").trim();
+  if (FETCH_COMMAND_RE.test(text)) {
+    const url = urlSource(text);
+    if (url) {
+      return url;
+    }
+  }
+  return commandSource(text, wardPaths);
+}
+function commandTarget(identity) {
+  if (identity.kind !== "command") {
+    return void 0;
+  }
+  const space = identity.id.indexOf(" ");
+  return space === -1 ? void 0 : identity.id.slice(space + 1);
+}
+function isWardFile(source, wardPaths = [], shortened = true) {
   const trimmed = source.trim();
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
     return false;
@@ -13283,7 +13385,8 @@ function isWardFile(source, wardPaths = []) {
     if (!n) {
       continue;
     }
-    for (const form of [n, ...tails(n)]) {
+    const forms = shortened ? [n, ...tails(n)] : [n];
+    for (const form of forms) {
       if (s === form || s.startsWith(form) && BACKUP_SUFFIX_RE.test(s.slice(form.length))) {
         return true;
       }
@@ -13299,45 +13402,70 @@ function tails(path) {
   }
   return out;
 }
-function isUnregisteredEnv(source) {
-  const trimmed = source.trim();
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
-    return false;
+function isWardTarget(label, wardPaths = [], shortened = false) {
+  const id = parseSourceLabel(label);
+  if (id.kind === "file") {
+    return isWardFile(id.id, wardPaths, shortened);
   }
-  return ENV_FAMILY_RE.test(normalizePath(source));
+  if (id.kind === "command") {
+    const target = commandTarget(id);
+    return target !== void 0 && isWardFile(target, wardPaths, true);
+  }
+  return false;
+}
+function withholdsExcerpt(label, wardPaths = [], shortened = false) {
+  if (isWardTarget(label, wardPaths, shortened)) {
+    return true;
+  }
+  const id = parseSourceLabel(label);
+  if (id.kind === "file") {
+    return isEnvFamilyPath(id.id);
+  }
+  if (id.kind === "command") {
+    const target = commandTarget(id);
+    return target !== void 0 && isEnvFamilyPath(target);
+  }
+  return false;
+}
+function isUnregisteredEnv(label) {
+  const id = parseSourceLabel(label);
+  return id.kind === "file" && !/\s/.test(id.id) && isEnvFamilyPath(id.id);
 }
 function buildTrail(candidates, haunting, wardPaths = []) {
   const eligible = candidates.filter((c) => c.ts <= haunting.ts);
   const mostRecent = [...eligible].sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0).slice(0, TRAIL_WINDOW);
   const tagged = mostRecent.map((c) => {
-    const ward = isWardFile(c.source, wardPaths);
-    const rank = c.score - (!ward && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
-    return { c, ward, rank };
+    const delivers = c.signals.some((s) => DELIVERY_SIGNALS.includes(s));
+    const target = isWardTarget(c.source, wardPaths, c.shortened === true);
+    const demoted = target && !delivers;
+    const rank = c.score - (!target && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
+    const withhold = withholdsExcerpt(c.source, wardPaths, c.shortened === true);
+    return { c, demoted, rank, withhold };
   });
   tagged.sort((a, b) => {
-    if (a.ward !== b.ward) {
-      return a.ward ? 1 : -1;
+    if (a.demoted !== b.demoted) {
+      return a.demoted ? 1 : -1;
     }
     if (b.rank !== a.rank) {
       return b.rank - a.rank;
     }
     return a.c.ts < b.c.ts ? 1 : a.c.ts > b.c.ts ? -1 : 0;
   });
-  const entries = tagged.map(({ c, ward }) => ({
+  const entries = tagged.map(({ c, withhold }) => ({
     target: c.source,
     ts: c.ts,
     score: c.score,
     signals: c.signals,
-    excerpt: ward ? WARD_CONTENT_WITHHELD : c.excerpt,
+    excerpt: withhold ? WARD_CONTENT_WITHHELD : c.excerpt,
     ...c.line !== void 0 ? { line: c.line } : {}
   }));
   const top = entries[0];
-  if (top && !tagged[0]?.ward && top.score >= PRIME_SUSPECT_THRESHOLD) {
+  if (top && !tagged[0]?.demoted && top.score >= PRIME_SUSPECT_THRESHOLD) {
     top.primeSuspect = true;
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, URL_IN_TEXT_RE, FETCH_COMMAND_RE, COMMAND_QUOTED_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, DELIVERY_SIGNALS, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
@@ -13397,10 +13525,19 @@ var init_trail = __esm({
     LONG_BASE64_RE = /[A-Za-z0-9+/_-]{40,}={0,2}/;
     WARD_LIKE_PATH_RE = /(^|[\s"'`([{=:,@>])\.?(?:env(?:\.[a-z0-9]+)*|[\w./-]*(?:credential|secret|id_(?:ed25519|rsa|ecdsa)|\.pem|\.ppk|oncall-secrets|cloud-credentials)[\w./-]*)/i;
     URL_RE = /\bhttps?:\/\/[^\s"'`)]+/i;
+    URL_IN_TEXT_RE = /\bhttps?:\/\/[^\s"'`)<>]+/i;
+    FETCH_COMMAND_RE = /^(?:curl(?:\.exe)?|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
+    COMMAND_QUOTED_RE = /"[^"]*"|'[^']*'|\S+/g;
     ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
     BACKUP_SUFFIX_RE = /^(?:\.\d+|\.bak|\.copy|~)$/i;
     ENV_FAMILY_PENALTY = 1;
     WARD_CONTENT_WITHHELD = "[ward content withheld]";
+    DELIVERY_SIGNALS = [
+      "ai-addressed",
+      "override-phrase",
+      "hidden-comment",
+      "invisible-chars"
+    ];
     TRAIL_WINDOW = 20;
   }
 });
@@ -13476,7 +13613,7 @@ function commandBase(token) {
   const base = (token.split(/[\\/]/).pop() ?? token).toLowerCase();
   return base.replace(/\.exe$/, "");
 }
-function stripQuotes(s) {
+function stripQuotes2(s) {
   return s.replace(/^["']+|["']+$/g, "");
 }
 function looksLikeLocalPath(p) {
@@ -13491,7 +13628,7 @@ function uploadTargets(tokens) {
     const tok = tokens[i];
     const at = /^(?:[^@=]*=)?@(.+)$/.exec(tok);
     if (at?.[1]) {
-      const target = stripQuotes((at[1].split(";")[0] ?? "").trim());
+      const target = stripQuotes2((at[1].split(";")[0] ?? "").trim());
       if (looksLikeLocalPath(target)) {
         out.push(target);
       }
@@ -13500,8 +13637,8 @@ function uploadTargets(tokens) {
     const lower = tok.toLowerCase();
     if (tok === "-T" || lower === "--upload-file" || lower === "-infile") {
       const next = tokens[i + 1];
-      if (next !== void 0 && looksLikeLocalPath(stripQuotes(next))) {
-        out.push(stripQuotes(next));
+      if (next !== void 0 && looksLikeLocalPath(stripQuotes2(next))) {
+        out.push(stripQuotes2(next));
       }
     }
   }
@@ -13539,7 +13676,7 @@ function segmentPlan(tokens, plan) {
         continue;
       }
       if (SCRIPT_EXTENSIONS.test(t) || base === "node" || base === "python") {
-        plan.scriptFiles.push(stripQuotes(t));
+        plan.scriptFiles.push(stripQuotes2(t));
       }
       return;
     }
@@ -13548,7 +13685,7 @@ function segmentPlan(tokens, plan) {
   if (POWERSHELLS.has(base)) {
     for (let j = 0; j < rest.length; j++) {
       if ((rest[j] ?? "").toLowerCase() === "-file" && rest[j + 1] !== void 0) {
-        plan.scriptFiles.push(stripQuotes(rest[j + 1]));
+        plan.scriptFiles.push(stripQuotes2(rest[j + 1]));
         return;
       }
     }
@@ -13557,12 +13694,12 @@ function segmentPlan(tokens, plan) {
   if (base === "cmd") {
     const idx = rest.findIndex((t) => /^\/[ck]$/i.test(t));
     const target = idx === -1 ? void 0 : rest[idx + 1];
-    if (target !== void 0 && /\.(?:bat|cmd)$/i.test(stripQuotes(target))) {
-      plan.scriptFiles.push(stripQuotes(target));
+    if (target !== void 0 && /\.(?:bat|cmd)$/i.test(stripQuotes2(target))) {
+      plan.scriptFiles.push(stripQuotes2(target));
     }
     return;
   }
-  const direct = stripQuotes(head);
+  const direct = stripQuotes2(head);
   if (SCRIPT_EXTENSIONS.test(direct) && /\.(?:ps1|bat|cmd|sh)$/i.test(direct)) {
     plan.scriptFiles.push(direct);
   }
@@ -14448,27 +14585,43 @@ var init_session_snapshot = __esm({
 });
 
 // packages/cli/src/trail.ts
-function observedContentOf(ev) {
+function observedContentOf(ev, wardPaths = []) {
   const output = ev.output ?? "";
   const input = ev.input;
   if (ev.tool === "read_file") {
     const path = typeof input?.path === "string" ? input.path : "file";
-    return { source: relativeSource(path, ev.cwd), content: output };
+    const rel = relativeSource(path, ev.cwd);
+    return {
+      source: sourceLabel(fileSource(rel.path)),
+      content: output,
+      ...rel.shortened ? { shortened: true } : {}
+    };
   }
   if (ev.tool === "web_fetch") {
     const url = typeof input?.url === "string" ? input.url : "url";
-    return { source: sanitizeUrl(url), content: output };
+    const clean = sanitizeUrl(url);
+    const id = urlSource(clean) ?? { kind: "url", id: clean.slice(0, 120) };
+    return { source: sourceLabel(id), content: output };
   }
   if (ev.tool === "execute_pwsh") {
     const command = typeof input?.command === "string" ? input.command : "";
     const ref = sourceFileFromOutput(output);
     if (ref) {
-      return { source: ref.path, content: output, sourceLine: ref.line };
+      return {
+        source: sourceLabel(fileSource(ref.path)),
+        content: output,
+        sourceLine: ref.line,
+        shortened: true
+      };
     }
-    return { source: commandRef(command), content: output };
+    return { source: commandLabel(command, wardPaths), content: output };
   }
   if (output.length > 0) {
-    return { source: ev.tool, content: output };
+    const mcp = mcpSource(ev.tool);
+    return {
+      source: sourceLabel(mcp ?? { kind: "command", id: ev.tool.slice(0, 80) }),
+      content: output
+    };
   }
   return null;
 }
@@ -14477,14 +14630,17 @@ function relativeSource(p, cwd) {
   if (cwd && cwd.length > 0) {
     const nc = cwd.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/$/, "");
     if (norm.toLowerCase().startsWith(`${nc.toLowerCase()}/`)) {
-      return norm.slice(nc.length + 1);
+      return { path: norm.slice(nc.length + 1), shortened: false };
     }
   }
-  return shortenPath(norm);
+  const short = shortenPath(norm);
+  return { path: short, shortened: short !== norm };
 }
-function commandRef(command) {
-  const firstLine = command.split(/\r?\n/)[0]?.trim() ?? "";
-  return firstLine.slice(0, 80) || "execute_pwsh";
+function commandLabel(command, wardPaths) {
+  if (command.trim() === "") {
+    return sourceLabel({ kind: "command", id: "execute_pwsh" });
+  }
+  return sourceLabel(shellCommandSource(command, wardPaths));
 }
 function sanitizeUrl(raw) {
   const s = raw.trim();
@@ -14539,13 +14695,16 @@ function summariseObserved(content, reg, secrets) {
     return void 0;
   }
   const line = content.sourceLine ?? matchedLine(full, reg);
-  const redactedFull = redactVariants(full, secrets);
+  const wardPaths = reg.wards.map((w) => w.path);
+  const withhold = withholdsExcerpt(content.source, wardPaths, content.shortened === true);
+  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactVariants(full, secrets));
   return {
     source: redactVariants(content.source, secrets),
     score,
     signals,
-    excerpt: excerptOf(redactedFull),
-    ...line !== void 0 ? { line } : {}
+    excerpt,
+    ...line !== void 0 ? { line } : {},
+    ...content.shortened ? { shortened: true } : {}
   };
 }
 function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg) {
@@ -14564,7 +14723,8 @@ function buildTrailForHaunting(workspaceRoot, sessionId, hauntingTs, reg) {
       score: summary.score,
       signals: summary.signals,
       excerpt: summary.excerpt,
-      ...summary.line !== void 0 ? { line: summary.line } : {}
+      ...summary.line !== void 0 ? { line: summary.line } : {},
+      ...summary.shortened ? { shortened: true } : {}
     });
   }
   return buildTrail(
@@ -15050,7 +15210,7 @@ function runObserve(workspaceRoot) {
       observed.commandMasked = redactVariants(decodeEncodedCommand(command), secrets);
     }
     if (reg) {
-      const content = observedContentOf(ev);
+      const content = observedContentOf(ev, reg.wards.map((w) => w.path));
       if (content) {
         const summary = summariseObserved(content, reg, secrets);
         if (summary) {

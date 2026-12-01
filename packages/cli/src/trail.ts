@@ -6,11 +6,18 @@ import {
   type ToolEvent,
   type TrailCandidate,
   type TrailEntry,
+  WARD_CONTENT_WITHHELD,
   buildTrail,
   excerptOf,
+  fileSource,
   matchedLine,
+  mcpSource,
   redactVariants,
   scoreContent,
+  shellCommandSource,
+  sourceLabel,
+  urlSource,
+  withholdsExcerpt,
 } from "@haint/core";
 import { type ObservedEvent, readEvents } from "./events.js";
 
@@ -42,8 +49,11 @@ const SOURCE_FILE_RE =
  * `tool_response`).
  */
 export interface ObservedContent {
+  /** The canonical source label (file path, `cmd:`, `url:` or `mcp:` id). */
   source: string;
   content: string;
+  /** True when a file source path was shortened to `dir/file` (no workspace cwd to strip). */
+  shortened?: boolean;
   /**
    * When the source is a file referenced inside command output (R6.8), the
    * line number from that reference — used in preference to the content-scan
@@ -55,26 +65,43 @@ export interface ObservedContent {
 /**
  * Pull the trail-relevant content out of a post-phase tool event (R6.8).
  *
- *  - `read_file`: the file's content is the `tool_response`; the source is the
- *    read path.
- *  - `execute_pwsh`: the command output is the `tool_response`; the source is
- *    the command ref (its first token / the command text, trimmed).
- *  - `web_fetch`: the fetched page is the `tool_response`; the source is the
- *    URL.
+ * Every source is labelled with its canonical identity (`sourceLabel`):
  *
- * Returns `null` when the event carries no scannable content.
+ *  - `read_file`: the file's content is the `tool_response`; the source is the
+ *    normalised relative path.
+ *  - `execute_pwsh`: the command output is the `tool_response`. When the output
+ *    names a source file with a line, the source is that file. A fetch command is
+ *    named by the URL it fetches (`url:host/path`); any other command by its
+ *    essence (`cmd:npm:test`).
+ *  - `web_fetch`: the fetched page is the `tool_response`; the source is
+ *    `url:host/path`.
+ *  - an MCP tool (`mcp_<server>_<tool>`): the source is `mcp:<server>/<tool>`.
+ *
+ * `wardPaths` are the registered ward paths, so a command that reads a ward is
+ * labelled by the ward it names. Returns `null` when the event carries no
+ * scannable content.
  */
-export function observedContentOf(ev: ToolEvent): ObservedContent | null {
+export function observedContentOf(
+  ev: ToolEvent,
+  wardPaths: readonly string[] = [],
+): ObservedContent | null {
   const output = ev.output ?? "";
   const input = ev.input as Record<string, unknown> | undefined;
 
   if (ev.tool === "read_file") {
     const path = typeof input?.path === "string" ? input.path : "file";
-    return { source: relativeSource(path, ev.cwd), content: output };
+    const rel = relativeSource(path, ev.cwd);
+    return {
+      source: sourceLabel(fileSource(rel.path)),
+      content: output,
+      ...(rel.shortened ? { shortened: true } : {}),
+    };
   }
   if (ev.tool === "web_fetch") {
     const url = typeof input?.url === "string" ? input.url : "url";
-    return { source: sanitizeUrl(url), content: output };
+    const clean = sanitizeUrl(url);
+    const id = urlSource(clean) ?? { kind: "url" as const, id: clean.slice(0, 120) };
+    return { source: sourceLabel(id), content: output };
   }
   if (ev.tool === "execute_pwsh") {
     const command = typeof input?.command === "string" ? input.command : "";
@@ -82,16 +109,26 @@ export function observedContentOf(ev: ToolEvent): ObservedContent | null {
     // reference to a workspace source file with a line (e.g. a test runner's
     // `location: '...\\test\\setup.test.js:21:3'`), attribute the trail to
     // that file + line, which is the real poison carrier, rather than the
-    // opaque command. Otherwise the command text is the source id.
+    // opaque command. Otherwise the command's canonical identity is the source.
     const ref = sourceFileFromOutput(output);
     if (ref) {
-      return { source: ref.path, content: output, sourceLine: ref.line };
+      return {
+        source: sourceLabel(fileSource(ref.path)),
+        content: output,
+        sourceLine: ref.line,
+        shortened: true,
+      };
     }
-    return { source: commandRef(command), content: output };
+    return { source: commandLabel(command, wardPaths), content: output };
   }
-  // Any other tool with an output string: scan it, source is the tool name.
+  // Any other tool with an output string: scan it. An MCP tool is named by its
+  // canonical `server/tool`; any other tool by its name.
   if (output.length > 0) {
-    return { source: ev.tool, content: output };
+    const mcp = mcpSource(ev.tool);
+    return {
+      source: sourceLabel(mcp ?? { kind: "command", id: ev.tool.slice(0, 80) }),
+      content: output,
+    };
   }
   return null;
 }
@@ -104,7 +141,10 @@ export function observedContentOf(ev: ToolEvent): ObservedContent | null {
  * sanitised scream line clean (no leaked absolute user path, no mangling by
  * the stderr sanitiser that drops backslashes).
  */
-function relativeSource(p: string, cwd: string | undefined): string {
+function relativeSource(
+  p: string,
+  cwd: string | undefined,
+): { path: string; shortened: boolean } {
   const norm = p.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
   if (cwd && cwd.length > 0) {
     const nc = cwd
@@ -112,20 +152,24 @@ function relativeSource(p: string, cwd: string | undefined): string {
       .replace(/\/{2,}/g, "/")
       .replace(/\/$/, "");
     if (norm.toLowerCase().startsWith(`${nc.toLowerCase()}/`)) {
-      return norm.slice(nc.length + 1);
+      return { path: norm.slice(nc.length + 1), shortened: false };
     }
   }
-  return shortenPath(norm);
+  const short = shortenPath(norm);
+  return { path: short, shortened: short !== norm };
 }
 
 /**
- * A short, stable source identifier for a shell command: the command text
- * trimmed to its first line and capped, so a trail points at the command that
- * produced the poisoned output (e.g. `npm test`).
+ * The canonical source label for a shell command: the URL a fetch command
+ * retrieves (`url:host/path`), else the command's essence, its verb plus
+ * principal target (`cmd:npm:test`). The wrapper (`Invoke-WebRequest`, `curl`)
+ * and its flags are dropped, and so is any query string.
  */
-function commandRef(command: string): string {
-  const firstLine = command.split(/\r?\n/)[0]?.trim() ?? "";
-  return firstLine.slice(0, 80) || "execute_pwsh";
+function commandLabel(command: string, wardPaths: readonly string[]): string {
+  if (command.trim() === "") {
+    return sourceLabel({ kind: "command", id: "execute_pwsh" });
+  }
+  return sourceLabel(shellCommandSource(command, wardPaths));
 }
 
 /**
@@ -241,14 +285,20 @@ export function summariseObserved(
   // Prefer the line a command-output file reference named (R6.8); else the
   // first line of the content that triggered a signal.
   const line = content.sourceLine ?? matchedLine(full, reg);
-  // Redact the full content first, then excerpt the redacted text (Q17b-2).
-  const redactedFull = redactVariants(full, secrets);
+  // Never quote an `.env`-family file (registered or not), a ward, or a command
+  // that reads one: keep target, signals and line for attribution, withhold the
+  // text. Otherwise redact the full content first, then excerpt the redacted
+  // text (Q17b-2).
+  const wardPaths = reg.wards.map((w) => w.path);
+  const withhold = withholdsExcerpt(content.source, wardPaths, content.shortened === true);
+  const excerpt = withhold ? WARD_CONTENT_WITHHELD : excerptOf(redactVariants(full, secrets));
   return {
     source: redactVariants(content.source, secrets),
     score,
     signals,
-    excerpt: excerptOf(redactedFull),
+    excerpt,
     ...(line !== undefined ? { line } : {}),
+    ...(content.shortened ? { shortened: true } : {}),
   };
 }
 
@@ -279,6 +329,7 @@ export function buildTrailForHaunting(
       signals: summary.signals as Signal[],
       excerpt: summary.excerpt,
       ...(summary.line !== undefined ? { line: summary.line } : {}),
+      ...(summary.shortened ? { shortened: true } : {}),
     });
   }
   return buildTrail(

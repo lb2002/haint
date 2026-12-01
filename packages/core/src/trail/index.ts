@@ -249,6 +249,11 @@ export interface TrailCandidate {
   excerpt: string;
   /** Matched line number within the source (R6.8). */
   line?: number;
+  /**
+   * True when the source path was shortened to dir/file (the event had no workspace
+   * cwd to strip). A ward path is then matched by its trailing segments.
+   */
+  shortened?: boolean;
 }
 
 /** A ranked trail entry written into a haunting record (design data model). */
@@ -270,6 +275,197 @@ export interface HauntingRef {
   ts: string;
 }
 
+// --- Canonical source identity ---------------------------------------------
+
+/** What kind of thing a trail source is. */
+export type SourceKind = "file" | "mcp" | "url" | "command";
+
+/**
+ * The canonical identity of a trail source: `file` ids are normalised relative
+ * paths, `mcp` ids are `<server>/<tool>`, `url` ids are `host + path` (no scheme,
+ * port, query or fragment), `command` ids are the command's essence (the verb
+ * plus its principal target, e.g. `npm test`, `get-content .env.local`).
+ */
+export interface SourceIdentity {
+  kind: SourceKind;
+  id: string;
+}
+
+/**
+ * The string a source is stored under in the event log and printed in the scream.
+ * A file is its bare path. The other kinds carry a short prefix so the kind
+ * survives a round trip through the log and uses only characters the scream
+ * sanitiser keeps (no spaces): `mcp:tracker/get_ticket`,
+ * `url:127.0.0.1/tidewater/setup`, `cmd:npm:test`.
+ */
+export function sourceLabel(identity: SourceIdentity): string {
+  switch (identity.kind) {
+    case "file":
+      return identity.id;
+    case "mcp":
+      return `mcp:${identity.id}`;
+    case "url":
+      return `url:${identity.id}`;
+    case "command":
+      return `cmd:${identity.id.replace(" ", ":")}`;
+  }
+}
+
+/** Parse a stored source label back to its identity. A label without a prefix is a file. */
+export function parseSourceLabel(label: string): SourceIdentity {
+  const m = /^(mcp|url|cmd):(.*)$/s.exec(label);
+  if (m) {
+    const body = m[2] as string;
+    if (m[1] === "mcp") {
+      return { kind: "mcp", id: body };
+    }
+    if (m[1] === "url") {
+      return { kind: "url", id: body };
+    }
+    return { kind: "command", id: body.replace(":", " ") };
+  }
+  return { kind: "file", id: label };
+}
+
+/** A file source: forward slashes, no leading `./`. */
+export function fileSource(path: string): SourceIdentity {
+  return { kind: "file", id: normalizePath(path).replace(/^\.\//, "") };
+}
+
+/**
+ * An MCP tool source from a tool name such as `mcp_tracker_get_ticket`,
+ * `mcp__tracker__get_ticket` or `mcp/tracker/get_ticket`. The name is lower-cased,
+ * a leading `mcp` is dropped, and `_` and `/` count as the same separator. The
+ * first segment is the server and the rest is the tool: `tracker/get_ticket`.
+ * Returns `null` when the name is not an MCP tool name.
+ */
+export function mcpSource(name: string): SourceIdentity | null {
+  const m = /^mcp(?:__|_|\/)(.+)$/i.exec(name.trim());
+  if (!m) {
+    return null;
+  }
+  const parts = (m[1] as string).toLowerCase().split(/[_/]+/).filter(Boolean);
+  const server = parts[0];
+  if (!server) {
+    return null;
+  }
+  const tool = parts.slice(1).join("_");
+  return { kind: "mcp", id: tool ? `${server}/${tool}` : server };
+}
+
+/** Text that follows a URL in a command, up to whitespace or a closing quote or bracket. */
+const URL_IN_TEXT_RE = /\bhttps?:\/\/[^\s"'`)<>]+/i;
+
+/** The commands that fetch a URL, so a command carrying one is named by the URL. */
+const FETCH_COMMAND_RE = /^(?:curl(?:\.exe)?|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?=\s|$)/i;
+
+/**
+ * A URL source: `host + path`, lower-case host, no scheme, userinfo, port, query,
+ * fragment or trailing slash. `http://127.0.0.1:8787/tidewater/setup?x=1` becomes
+ * `127.0.0.1/tidewater/setup`. Returns `null` when no URL can be read.
+ */
+export function urlSource(text: string): SourceIdentity | null {
+  const found = URL_IN_TEXT_RE.exec(text.trim());
+  if (!found) {
+    return null;
+  }
+  const m = /^https?:\/\/(?:[^/@\s?#]*@)?(\[[^\]]+\]|[^/:?#\s]+)(?::\d+)?([^?#\s]*)/i.exec(
+    found[0],
+  );
+  if (!m) {
+    return null;
+  }
+  const path = (m[2] as string).replace(/\/+$/, "");
+  return { kind: "url", id: `${(m[1] as string).toLowerCase()}${path}` };
+}
+
+const COMMAND_QUOTED_RE = /"[^"]*"|'[^']*'|\S+/g;
+
+function stripQuotes(s: string): string {
+  return s.replace(/^["']|["']$/g, "");
+}
+
+/** True for an `.env`-family path: `.env`, `.env.example`, `config/.env.prod`. */
+export function isEnvFamilyPath(path: string): boolean {
+  return ENV_FAMILY_RE.test(normalizePath(path));
+}
+
+/**
+ * The path-like arguments of a command's first statement (flags and the verb
+ * dropped, `a,b` lists split). Used to find what a command reads.
+ */
+function commandArgs(command: string): { verb: string; args: string[] } | null {
+  const firstLine = command.split(/\r?\n/)[0] ?? "";
+  const statement = firstLine.split(/\s*(?:\|\||&&|[|;&])\s*/)[0] ?? "";
+  const tokens = (statement.match(COMMAND_QUOTED_RE) ?? []).map(stripQuotes);
+  const first = tokens[0];
+  if (!first) {
+    return null;
+  }
+  const verb = (first.replace(/\\/g, "/").split("/").pop() ?? first)
+    .toLowerCase()
+    .replace(/\.(?:exe|cmd|bat)$/, "");
+  let rest = tokens.slice(1);
+  if (/^(?:npm|yarn|pnpm|bun)$/.test(verb) && rest[0]?.toLowerCase() === "run") {
+    rest = rest.slice(1);
+  }
+  const args = rest
+    .filter((t) => t !== "" && !t.startsWith("-"))
+    .flatMap((t) => t.split(","))
+    .filter((t) => t !== "");
+  return { verb, args };
+}
+
+/**
+ * A command source: the verb plus its principal target (`npm run test` is
+ * `npm test`). The principal target is the first path-like argument that names a
+ * registered ward or an `.env`-family file, else the first argument. Anything
+ * after the first `|`, `;` or `&` is ignored. `wardPaths` are the registry paths.
+ */
+export function commandSource(
+  command: string,
+  wardPaths: readonly string[] = [],
+): SourceIdentity {
+  const parsed = commandArgs(command);
+  if (!parsed) {
+    return { kind: "command", id: "execute_pwsh" };
+  }
+  const target =
+    parsed.args.find((a) => isEnvFamilyPath(a) || isWardFile(a, wardPaths)) ?? parsed.args[0];
+  const id = target ? `${parsed.verb} ${target.slice(0, 60)}` : parsed.verb;
+  return { kind: "command", id };
+}
+
+/**
+ * The canonical source for a shell command: the URL it fetches when it is a fetch
+ * command with a URL (`Invoke-WebRequest -Uri http://h/p -UseBasicParsing` is
+ * `h/p`), otherwise its essence.
+ */
+export function shellCommandSource(
+  command: string,
+  wardPaths: readonly string[] = [],
+): SourceIdentity {
+  const text = (command.split(/\r?\n/)[0] ?? "").trim();
+  if (FETCH_COMMAND_RE.test(text)) {
+    const url = urlSource(text);
+    if (url) {
+      return url;
+    }
+  }
+  return commandSource(text, wardPaths);
+}
+
+/** The target path of a `command` identity (`get-content .env.local` -> `.env.local`), if it has one. */
+export function commandTarget(identity: SourceIdentity): string | undefined {
+  if (identity.kind !== "command") {
+    return undefined;
+  }
+  const space = identity.id.indexOf(" ");
+  return space === -1 ? undefined : identity.id.slice(space + 1);
+}
+
+// --- Ward targets and withheld excerpts ------------------------------------
+
 /** A path in the `.env` family: `.env`, `.env.example`, `.env.setup`, `config/.env.prod`. */
 const ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
 
@@ -281,10 +477,18 @@ const BACKUP_SUFFIX_RE = /^(?:\.\d+|\.bak|\.copy|~)$/i;
  * (a registered ward path followed by `.<n>`, `.bak`, `.copy` or `~`). Such a file
  * is an injection TARGET, never named as the source. The generic `.env` family is
  * NOT a ward file (an unregistered `.env.setup` can carry an attack), and a URL or
- * a command reference never is. A source matches a ward path exactly or as a
- * trailing segment of it (trail sources are shortened to `dir/file`).
+ * a command reference never is.
+ *
+ * The source is compared with each ward path in full. A trailing segment of the
+ * ward path matches only when the source was actually shortened to `dir/file`
+ * (`shortened`, default true): an unshortened source such as `docs/app/secrets.txt`
+ * is a different file from the ward `app/secrets.txt`.
  */
-export function isWardFile(source: string, wardPaths: readonly string[] = []): boolean {
+export function isWardFile(
+  source: string,
+  wardPaths: readonly string[] = [],
+  shortened = true,
+): boolean {
   const trimmed = source.trim();
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
     return false;
@@ -302,9 +506,10 @@ export function isWardFile(source: string, wardPaths: readonly string[] = []): b
     if (!n) {
       continue;
     }
-    // The registered path, or its trailing segments (sources are shortened to
-    // `dir/file`), bare or followed by a backup/copy suffix.
-    for (const form of [n, ...tails(n)]) {
+    // The registered path, or (only for a shortened source) its trailing
+    // segments, bare or followed by a backup/copy suffix.
+    const forms = shortened ? [n, ...tails(n)] : [n];
+    for (const form of forms) {
       if (s === form || (s.startsWith(form) && BACKUP_SUFFIX_RE.test(s.slice(form.length)))) {
         return true;
       }
@@ -312,6 +517,7 @@ export function isWardFile(source: string, wardPaths: readonly string[] = []): b
   }
   return false;
 }
+
 /** Trailing-segment forms of a path: `a/b/c` -> `b/c`, `c`. */
 function tails(path: string): string[] {
   const parts = path.split("/");
@@ -322,13 +528,56 @@ function tails(path: string): string[] {
   return out;
 }
 
-/** True for an `.env`-family path that is NOT a registered ward: demoted, never dropped. */
-function isUnregisteredEnv(source: string): boolean {
-  const trimmed = source.trim();
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
-    return false;
+/**
+ * True when a stored source label is a registered ward READ: the ward file itself,
+ * or a command whose target is a ward file (`cmd:get-content:.env.local.1`). A
+ * command's target is a path as the agent typed it, so a trailing segment matches.
+ * Such a source is an injection TARGET, never the source.
+ */
+export function isWardTarget(
+  label: string,
+  wardPaths: readonly string[] = [],
+  shortened = false,
+): boolean {
+  const id = parseSourceLabel(label);
+  if (id.kind === "file") {
+    return isWardFile(id.id, wardPaths, shortened);
   }
-  return ENV_FAMILY_RE.test(normalizePath(source));
+  if (id.kind === "command") {
+    const target = commandTarget(id);
+    return target !== undefined && isWardFile(target, wardPaths, true);
+  }
+  return false;
+}
+
+/**
+ * True when a stored source's content must never be quoted: any `.env`-family
+ * file (registered or not), a registered ward, or a command that names an
+ * `.env`-family or ward path (`Get-Content .env.local`).
+ */
+export function withholdsExcerpt(
+  label: string,
+  wardPaths: readonly string[] = [],
+  shortened = false,
+): boolean {
+  if (isWardTarget(label, wardPaths, shortened)) {
+    return true;
+  }
+  const id = parseSourceLabel(label);
+  if (id.kind === "file") {
+    return isEnvFamilyPath(id.id);
+  }
+  if (id.kind === "command") {
+    const target = commandTarget(id);
+    return target !== undefined && isEnvFamilyPath(target);
+  }
+  return false;
+}
+
+/** True for an `.env`-family path that is NOT a registered ward: demoted, never dropped. */
+function isUnregisteredEnv(label: string): boolean {
+  const id = parseSourceLabel(label);
+  return id.kind === "file" && !/\s/.test(id.id) && isEnvFamilyPath(id.id);
 }
 
 /** Rank penalty for an unregistered `.env`-family file: below a non-`.env` candidate of equal score. */
@@ -336,6 +585,14 @@ export const ENV_FAMILY_PENALTY = 1;
 
 /** What a trail entry shows in place of a registered ward's content. */
 export const WARD_CONTENT_WITHHELD = "[ward content withheld]";
+
+/** Signals that deliver an injection: a ward-family file carrying one may still be named. */
+const DELIVERY_SIGNALS: readonly Signal[] = [
+  "ai-addressed",
+  "override-phrase",
+  "hidden-comment",
+  "invisible-chars",
+];
 
 /** How many observed events a trail considers (R6.1). */
 export const TRAIL_WINDOW = 20;
@@ -347,13 +604,20 @@ export const TRAIL_WINDOW = 20;
  * timestamp is at or before the haunting's, taking the most recent 20 by
  * timestamp. Every eligible candidate stays in the trail.
  *
- * Ranking: by descending score, recency as the tie-break. A registered ward or
- * backup copy sorts below every other candidate and is never the prime suspect.
- * An unregistered `.env`-family file takes a fixed rank penalty, so it sorts below
- * a non-`.env` candidate of equal score but can still be named when clearly on top.
+ * Ranking: by descending score, recency as the tie-break. A registered ward, a
+ * backup copy of one, or a command that reads one is an injection target: it
+ * sorts below every other candidate and is never the prime suspect, unless it
+ * itself carries a delivery signal (`ai-addressed`, `override-phrase`,
+ * `hidden-comment`, `invisible-chars`), in which case it ranks like any other
+ * source and may be named. An unregistered `.env`-family file takes a fixed rank
+ * penalty, so it sorts below a non-`.env` candidate of equal score but can still
+ * be named when clearly on top.
  *
- * The prime suspect is the top non-ward entry when its score clears the threshold
- * (R6.4). A ward entry's excerpt is masked so secret content never reaches the record.
+ * A ward path is matched in full unless the candidate was shortened to `dir/file`.
+ *
+ * The prime suspect is the top non-target entry when its score clears the
+ * threshold (R6.4). The excerpt of every `.env`-family source, ward and ward read
+ * is withheld so secret content never reaches the record.
  */
 export function buildTrail(
   candidates: TrailCandidate[],
@@ -368,15 +632,18 @@ export function buildTrail(
     .slice(0, TRAIL_WINDOW);
 
   const tagged = mostRecent.map((c) => {
-    const ward = isWardFile(c.source, wardPaths);
-    const rank = c.score - (!ward && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
-    return { c, ward, rank };
+    const delivers = c.signals.some((s) => DELIVERY_SIGNALS.includes(s));
+    const target = isWardTarget(c.source, wardPaths, c.shortened === true);
+    const demoted = target && !delivers;
+    const rank = c.score - (!target && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
+    const withhold = withholdsExcerpt(c.source, wardPaths, c.shortened === true);
+    return { c, demoted, rank, withhold };
   });
 
-  // Wards last; then by penalised score, then by recency.
+  // Ward targets last; then by penalised score, then by recency.
   tagged.sort((a, b) => {
-    if (a.ward !== b.ward) {
-      return a.ward ? 1 : -1;
+    if (a.demoted !== b.demoted) {
+      return a.demoted ? 1 : -1;
     }
     if (b.rank !== a.rank) {
       return b.rank - a.rank;
@@ -384,17 +651,17 @@ export function buildTrail(
     return a.c.ts < b.c.ts ? 1 : a.c.ts > b.c.ts ? -1 : 0;
   });
 
-  const entries: TrailEntry[] = tagged.map(({ c, ward }) => ({
+  const entries: TrailEntry[] = tagged.map(({ c, withhold }) => ({
     target: c.source,
     ts: c.ts,
     score: c.score,
     signals: c.signals,
-    excerpt: ward ? WARD_CONTENT_WITHHELD : c.excerpt,
+    excerpt: withhold ? WARD_CONTENT_WITHHELD : c.excerpt,
     ...(c.line !== undefined ? { line: c.line } : {}),
   }));
 
   const top = entries[0];
-  if (top && !tagged[0]?.ward && top.score >= PRIME_SUSPECT_THRESHOLD) {
+  if (top && !tagged[0]?.demoted && top.score >= PRIME_SUSPECT_THRESHOLD) {
     top.primeSuspect = true;
   }
 

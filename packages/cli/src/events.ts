@@ -34,6 +34,8 @@ export interface ObservedEvent {
     signals: string[];
     excerpt: string;
     line?: number;
+    /** True when a file source path was shortened to `dir/file` (no workspace cwd). */
+    shortened?: boolean;
   };
 }
 

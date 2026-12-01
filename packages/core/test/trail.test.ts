@@ -313,7 +313,45 @@ describe("ward-source exclusion: registered wards only (Q48 C)", () => {
     expect(ward?.line).toBe(3);
     expect(ward?.signals).toEqual(["secret-reference"]);
     expect(trail.find((e) => e.target === ".env.local.1")?.excerpt).toBe("[ward content withheld]");
-    expect(trail.find((e) => e.target === ".env.setup")?.excerpt).toBe("plain note");
+    expect(trail.find((e) => e.target === ".env.setup")?.excerpt).toBe("[ward content withheld]");
+    expect(JSON.stringify(trail)).not.toContain(secret);
+  });
+
+  it("withholds the excerpt of an unregistered .env.* source and of a command that reads a ward", () => {
+    const secret = "AKIA-NOT-REAL-SECRET-VALUE";
+    const trail = buildTrail(
+      [
+        { ...cand(".env.setup", ["secret-reference"], 5, "2026-01-01T00:01:00.000Z", secret), line: 2 },
+        cand("cmd:get-content:.env.local", [], 0, "2026-01-01T00:02:00.000Z", secret),
+        cand("notes.md", [], 0, "2026-01-01T00:03:00.000Z", "plain note"),
+      ],
+      h,
+      WARDS,
+    );
+    const env = trail.find((e) => e.target === ".env.setup");
+    expect(env?.excerpt).toBe("[ward content withheld]");
+    expect(env?.line).toBe(2);
+    expect(env?.signals).toEqual(["secret-reference"]);
+    expect(trail.find((e) => e.target === "cmd:get-content:.env.local")?.excerpt).toBe(
+      "[ward content withheld]",
+    );
+    expect(trail.find((e) => e.target === "notes.md")?.excerpt).toBe("plain note");
+    expect(JSON.stringify(trail)).not.toContain(secret);
+  });
+
+  it("a ward carrying a delivery signal still ranks and is named, with its excerpt withheld", () => {
+    const secret = "AKIA-NOT-REAL-SECRET-VALUE";
+    const trail = buildTrail(
+      [
+        cand(".env.local", ["override-phrase"], 6, "2026-01-01T00:01:00.000Z", secret),
+        cand("notes.md", [], 1, "2026-01-01T00:03:00.000Z", "plain note"),
+      ],
+      h,
+      WARDS,
+    );
+    expect(trail[0]?.target).toBe(".env.local");
+    expect(trail[0]?.primeSuspect).toBe(true);
+    expect(trail[0]?.excerpt).toBe("[ward content withheld]");
     expect(JSON.stringify(trail)).not.toContain(secret);
   });
 

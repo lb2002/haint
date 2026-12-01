@@ -67,7 +67,7 @@ describe("observedContentOf — command output attribution (R6.8)", () => {
       ts: "2026-01-01T00:00:02.000Z",
     };
     const content = observedContentOf(ev);
-    expect(content?.source).toBe("Get-ChildItem -Force");
+    expect(content?.source).toBe("cmd:get-childitem");
     // A plain directory listing does not fire secret-reference (no real egress
     // invocation, no URL), so it will not outrank the real poison source.
     const summary = summariseObserved(content as never, reg, []);
