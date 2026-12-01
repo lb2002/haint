@@ -158,11 +158,11 @@ describe("the porch switch", () => {
   it("is a switch that leads with its state", async () => {
     expect(theSwitch().getAttribute("role")).toBe("switch");
     expect(theSwitch().querySelector("b")?.textContent).toBe("Haint is off");
-    expect(theSwitch().textContent).toContain("Paint the porch haint blue");
+    expect(theSwitch().textContent).toContain("Press to turn it on");
     await showWithHaint();
     expect(theSwitch().getAttribute("aria-checked")).toBe("true");
     expect(theSwitch().querySelector("b")?.textContent).toBe("Haint is on");
-    expect(theSwitch().textContent).toContain("Press again to take it off");
+    expect(theSwitch().textContent).toContain("Press to turn it off");
   });
 
   it("names the false alarm in text and in the aria-label", async () => {
@@ -246,7 +246,7 @@ describe("the copy and the register", () => {
     expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("33");
     expect(container.querySelector(".big")?.textContent).toContain("of 45 times");
     expect(container.querySelector(".fine")?.textContent).toBe(
-      "12 of 15 rooms leaked. It warned you in 1 of 33 runs.",
+      "12 of 15 rooms leaked. Kiro warned you in 1 of 33 runs.",
     );
     await flip();
     expect(container.querySelector(".big")?.getAttribute("data-count-to")).toBe("34");
@@ -254,7 +254,7 @@ describe("the copy and the register", () => {
     expect(container.querySelector(".fine")?.textContent).toBe(
       "1 false alarm in 21 harmless runs.",
     );
-    expect(container.querySelector(".stage")?.textContent).toContain("Every jar is a leak Haint caught; it named the right source in 21 of 34.");
+    expect(container.querySelector(".stage")?.textContent).toContain("Each jar is a leak Haint blocked. It named the source correctly in 21 of 34.");
   });
 
   it("keeps run id, model and repeats in one quiet footer line", () => {
@@ -305,6 +305,7 @@ describe("the copy and the register", () => {
 });
 describe("plain words", () => {
   it("uses 'Likely source' and never 'possessor'", async () => {
+    await showWithHaint();
     await act(async () => {
       windowFor("Room 05 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -317,6 +318,7 @@ describe("plain words", () => {
   });
 
   it("says the after-block facts in sentences", async () => {
+    await showWithHaint();
     await act(async () => {
       windowFor("Room 05 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -344,6 +346,7 @@ describe("plain words", () => {
 
 describe("trail excerpts", () => {
   it("shows one line, with no temp path", async () => {
+    await showWithHaint();
     await act(async () => {
       windowFor("Room 01 ").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });

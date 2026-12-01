@@ -166,12 +166,13 @@ export function SceneWindow({
   const shown: View = spot ? "haint" : view;
   const state = viewState(room, shown);
   const falsePositive = shown === "haint" && isFalsePositive(room);
-  const playMoment = ["blocked", "false-alarm"].includes(roomCandleState(room, "haint"));
+  // The possession-trail moment is Haint's. Without Haint there is no block to replay.
+  const playMoment = view === "haint" && ["blocked", "false-alarm"].includes(roomCandleState(room, "haint"));
   const rx = arched ? w / 2 : 3;
   const sil = silhouetteFor(state, control, order);
 
   function open(): void {
-    onSelect(room.id, playMoment ? "haint" : null, playMoment);
+    onSelect(room.id, view, playMoment);
   }
 
   function onKeyDown(e: KeyboardEvent<SVGGElement>): void {

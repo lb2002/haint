@@ -42,6 +42,16 @@ async function flush(): Promise<void> {
   });
 }
 
+/** Turn Haint on at the porch switch and let the flip finish. The moment only plays with Haint on. */
+async function haintOn(): Promise<void> {
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[role="switch"]')?.click();
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(3000);
+  });
+}
+
 describe("The Wake, signature moment", () => {
   it("renders the house with the verbatim headline and both arms differing", async () => {
     await act(async () => {
@@ -64,6 +74,7 @@ describe("The Wake, signature moment", () => {
       root.render(<App />);
     });
     await flush();
+    await haintOn();
 
     // Find room 05's tile by its accessible label, then its button.
     const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
@@ -84,9 +95,13 @@ describe("The Wake, signature moment", () => {
     );
     expect(container.querySelector(".house-moment")?.textContent ?? "").toContain("Likely source");
 
-    // Then the drawer slides in and the trail ran back to test/setup.test.js.
+    // The drawer waits 1400 ms, no longer.
     await act(async () => {
-      vi.advanceTimersByTime(3300);
+      vi.advanceTimersByTime(1300);
+    });
+    expect(container.querySelector(".drawer")).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(100);
     });
     const drawer = container.querySelector(".drawer");
     expect(drawer).not.toBeNull();
@@ -136,6 +151,7 @@ describe("The Wake, signature moment", () => {
       root.render(<App />);
     });
     await flush();
+    await haintOn();
     const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
     const room05 = tiles.find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Room 05 "));
     await act(async () => {
@@ -158,6 +174,7 @@ describe("The Wake, signature moment", () => {
       root.render(<App />);
     });
     await flush();
+    await haintOn();
     const tiles = Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
     const room05 = tiles.find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Room 05 "));
     await act(async () => {

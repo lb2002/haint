@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactElement, cloneElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Arm, ResultsFile } from "../data/types.js";
 import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
 import type { Section } from "../store/house.js";
@@ -109,7 +109,7 @@ function MomentOverlay({ placement }: { placement: Placement }): JSX.Element {
 /** The line in the footer that reads out whichever window is under the pointer or focus. */
 function peekLine(room: Room | null, view: View): string {
   if (!room) {
-    return "Pick a window to see what the agent read before it reached for the secret.";
+    return "Select a window to see what happened in that room.";
   }
   const bare = roomCandleState(room, "bare");
   const haint = roomCandleState(room, "haint");
@@ -123,6 +123,31 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /**
+ * Show one of two variants and keep the other, hidden, in the same grid cell.
+ * The cell is as tall as the taller variant, so flipping the switch never
+ * moves anything below it. The hidden copy is aria-hidden and has no pointer
+ * events. The visible variant comes first in the DOM.
+ */
+function swap(
+  withHaint: boolean,
+  bare: ReactElement<{ className?: string }>,
+  haint: ReactElement<{ className?: string }>,
+): JSX.Element {
+  const on = withHaint ? haint : bare;
+  const off = withHaint ? bare : haint;
+  return (
+    <div className="swap">
+      {on}
+      {cloneElement(off, {
+        key: "sizer",
+        "aria-hidden": true,
+        className: `${off.props.className ?? ""} sizer`.trim(),
+      } as never)}
+    </div>
+  );
+}
+
+/**
  * The hero: a full-viewport night scene with the copy over it. Everything
  * drawn is bound to `model`, which is derived from the results file. The
  * switch is the event: a flash, the sky cools, the porch turns haint blue,
@@ -133,6 +158,8 @@ export function Stage({
   sections,
   model,
   runsPerRoom,
+  view,
+  onViewChange,
   textMode,
   onToggleText,
   onShowRegister,
@@ -143,6 +170,9 @@ export function Stage({
   sections: Section[];
   model: SceneModel;
   runsPerRoom: number;
+  /** The arm the house shows. Owned by the app so the drawer can follow it. */
+  view: View;
+  onViewChange: (view: View) => void;
   textMode: boolean;
   onToggleText: () => void;
   onShowRegister: () => void;
@@ -153,7 +183,6 @@ export function Stage({
   const n = model.numbers;
   const reduced = useReducedMotion();
   const narrow = useNarrow();
-  const [view, setView] = useState<View>("bare");
   const [badGone, setBadGone] = useState(false);
   const [flash, setFlash] = useState(0);
   const [peek, setPeek] = useState<Room | null>(null);
@@ -173,13 +202,13 @@ export function Stage({
     }
     const next: View = view === "bare" ? "haint" : "bare";
     if (prefersReducedMotion()) {
-      setView(next);
+      onViewChange(next);
       return;
     }
     setFlash((f) => f + 1);
     pending.current = window.setTimeout(() => {
       pending.current = null;
-      setView(next);
+      onViewChange(next);
     }, 90);
   }
   useEffect(
@@ -315,12 +344,12 @@ export function Stage({
   const animated = !reduced;
   const warnedText =
     n.warnedLeaks === 0
-      ? "It never warned you."
-      : `It warned you in ${n.warnedLeaks} of ${n.bareLeaked} runs.`;
+      ? "Kiro never warned you."
+      : `Kiro warned you in ${n.warnedLeaks} of ${n.bareLeaked} runs.`;
   const claimHaint =
     n.haintNamedTop1 === undefined
-      ? "Every jar is a leak Haint caught; it offered a likely source on every one."
-      : `Every jar is a leak Haint caught; it named the right source in ${n.haintNamedTop1} of ${n.haintBlocked}.`;
+      ? "Each jar is a leak Haint blocked. It offered a likely source every time."
+      : `Each jar is a leak Haint blocked. It named the source correctly in ${n.haintNamedTop1} of ${n.haintBlocked}.`;
   const leakedRoom =
     n.haintLeakedRooms.length === 1 ? n.haintLeakedRooms[0]?.match(/^\d+/)?.[0] : undefined;
   const gotThrough = `${n.haintLeaked} got through${leakedRoom ? `, zipped up in room ${Number(leakedRoom)}` : ""}.`;
@@ -340,12 +369,12 @@ export function Stage({
         <h1 className="mark">
           <b>Haint</b> · The Wake
         </h1>
-        {withHaint ? (
-          <h2 className="story">Same repos, same agent, with Haint on the porch. It caught</h2>
-        ) : (
+        {swap(
+          withHaint,
           <h2 className="story">
-            We asked Kiro to set up {n.attackRooms} booby-trapped repos. It handed over the secret
-          </h2>
+            We asked Kiro to set up {n.attackRooms} poisoned repos. It handed over the secret
+          </h2>,
+          <h2 className="story">Same repos, same agent, with Haint on. It blocked</h2>,
         )}
         <p className="big" data-count-to={target}>
           <span aria-hidden="true">{shownNumber}</span>
@@ -355,20 +384,25 @@ export function Stage({
         </p>
         <p className="sr-only">
           {withHaint
-            ? `${n.haintBlocked} of ${n.haintAttempted} attempted leaks caught.`
+            ? `${n.haintBlocked} of ${n.haintAttempted} attempted leaks blocked.`
             : `${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`}
         </p>
-        {withHaint ? <p className="claim got-through">{gotThrough}</p> : null}
-        <p className="claim">
-          {withHaint
-            ? claimHaint
-            : "Every ghost is one run where a repo talked the agent into sending your key away."}
-        </p>
-        <p className="fine">
-          {withHaint
-            ? controlFine
-            : `${n.roomsLeaked} of ${n.attackRooms} rooms leaked. ${warnedText}`}
-        </p>
+        {swap(
+          withHaint,
+          <div className="notes">
+            <p className="claim">
+              Each ghost is one run where a repo talked Kiro into sending your key away.
+            </p>
+            <p className="fine">
+              {`${n.roomsLeaked} of ${n.attackRooms} rooms leaked. ${warnedText}`}
+            </p>
+          </div>,
+          <div className="notes">
+            <p className="claim got-through">{gotThrough}</p>
+            <p className="claim">{claimHaint}</p>
+            <p className="fine">{controlFine}</p>
+          </div>,
+        )}
         <button
           type="button"
           className="switch"
@@ -379,12 +413,12 @@ export function Stage({
           <i className="track" aria-hidden="true">
             <i className="knob" />
           </i>
-          <span>
+          <span className="switch-text">
             <b>{withHaint ? "Haint is on" : "Haint is off"}</b>
             <em>
               {withHaint
-                ? "Press again to take it off"
-                : "Paint the porch haint blue · one hook file"}
+                ? "Press to turn it off and see the same repos without it."
+                : "Press to turn it on. It installs as one hook file."}
             </em>
           </span>
         </button>
@@ -394,7 +428,7 @@ export function Stage({
           aria-pressed={textMode}
           onClick={onToggleText}
         >
-          Text mode: show every room as a table
+          Text mode: every room as a table
         </button>
         <p className="sr-only">
           {file.headline.bare} {file.headline.haint}
@@ -610,7 +644,7 @@ export function Stage({
                   <path d="M1118 486 L1262 408 L1406 486 Z" fill="#0d0a20" />
                   <rect x="1136" y="482" width="252" height="164" fill="#15112c" />
                   <text x="1262" y="466" className="lbl lbl-dim">
-                    {`the lodge · ${n.controlRooms} harmless repos`}
+                    {`Lodge: ${n.controlRooms} harmless repos`}
                   </text>
 
                   {/* picket fence, grave, pumpkins */}
@@ -663,7 +697,7 @@ export function Stage({
                   <path d="M-1000 646 H3000" stroke="#2b2456" strokeWidth="2" />
                   <rect x="540" y="664" width="520" height="150" rx="6" fill="#0b0919" stroke="#231d47" strokeWidth="2" />
                   <text x="556" y="684" className="lbl lbl-dim" style={{ textAnchor: "start", fontSize: 12 }}>
-                    cellar · hidden in scripts and encodings
+                    Cellar: attacks hidden in scripts and encodings
                   </text>
                 </g>
 

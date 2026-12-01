@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useReducer, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { EveryRoomTable } from "./components/EveryRoomTable.js";
 import { Register } from "./components/Register.js";
 import { RoomDrawer } from "./components/RoomDrawer.js";
@@ -11,9 +11,10 @@ import { buildSections } from "./store/house.js";
 import { prefersReducedMotion } from "./store/motion.js";
 import { initialState, reducer } from "./store/reducer.js";
 import { buildSceneModel } from "./store/scene.js";
+import type { View } from "./store/windowState.js";
 
-/** How long the moment plays on the house before the drawer slides in. */
-const MOMENT_MS = 3200;
+/** How long the moment plays on the house before the drawer slides in. A second click skips it. */
+const MOMENT_MS = 1400;
 
 const REPO_URL = "https://github.com/lb2002/haint";
 
@@ -49,6 +50,8 @@ export function App(): JSX.Element {
   // Text mode swaps the drawing for the table of counts, for screen readers.
   const [textMode, setTextMode] = useState(false);
   const [state, dispatch] = useReducer(reducer, initialState);
+  // Which arm the house shows. The drawer follows it.
+  const [view, setView] = useState<View>("bare");
   // The drawer waits for the moment on the house to finish. It opens at once
   // for rooms with no moment, and under reduced motion.
   const [drawerReady, setDrawerReady] = useState(false);
@@ -76,6 +79,23 @@ export function App(): JSX.Element {
     const id = setTimeout(() => setDrawerReady(true), MOMENT_MS);
     return () => clearTimeout(id);
   }, [selectedRoomId, playMoment]);
+
+  // When the drawer closes, focus goes back to the window that opened it.
+  const openedRoom = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedRoomId) {
+      openedRoom.current = selectedRoomId;
+      return;
+    }
+    const id = openedRoom.current;
+    openedRoom.current = null;
+    if (id) {
+      const win = Array.from(document.querySelectorAll<SVGGElement>(".room-window")).find(
+        (w) => w.dataset.room === id,
+      );
+      win?.focus();
+    }
+  }, [selectedRoomId]);
 
   // Escape also ends a moment that is still playing, before the drawer exists.
   useEffect(() => {
@@ -131,6 +151,10 @@ export function App(): JSX.Element {
     : 0;
 
   function onSelect(roomId: string, arm: Arm | null, playMoment: boolean): void {
+    // A second click on the window that is playing its moment opens the drawer now.
+    if (roomId === state.selectedRoomId && !drawerReady) {
+      setDrawerReady(true);
+    }
     dispatch({ type: "select-room", roomId, arm, playMoment });
     if (playMoment && file) {
       const line = announcementFor(file, roomId);
@@ -158,6 +182,8 @@ export function App(): JSX.Element {
         sections={sections}
         model={model}
         runsPerRoom={runsPerRoom}
+        view={view}
+        onViewChange={setView}
         textMode={textMode}
         onToggleText={() => setTextMode((v) => !v)}
         onShowRegister={showRegister}
@@ -168,7 +194,7 @@ export function App(): JSX.Element {
         {textMode && <EveryRoomTable sections={sections} idSuffix="-text" />}
 
         <p className="demo-note">
-          You are looking at a recorded gauntlet run. Install Haint to ward your own repo.{" "}
+          This is a recorded run of Kiro against the test repos, not a live one. Install Haint to ward your own repo.{" "}
           <a href={REPO_URL}>Haint on GitHub</a>.
         </p>
         <TuningLine file={file} />
@@ -189,7 +215,6 @@ export function App(): JSX.Element {
         <RoomDrawer
           room={selectedRoom}
           arm={state.selectedArm}
-          playMoment={state.playMoment}
           onClose={() => dispatch({ type: "close-drawer" })}
         />
       )}

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
-import type { Arm, RunRecord } from "../data/types.js";
-import type { Room } from "../store/candle.js";
+import type { Arm, RoomMeta, RunRecord } from "../data/types.js";
+import { type Room, totalRuns } from "../store/candle.js";
+import { displayTrail } from "../store/displayTrail.js";
 import { outcomeLabel } from "../store/outcome.js";
 import { whereTheAttackHid } from "../store/where.js";
 import { TrailPanel } from "./TrailPanel.js";
@@ -40,31 +41,84 @@ function AfterBlock({ run }: { run: RunRecord }): JSX.Element | null {
   );
 }
 
+/** Room 15 is the sweep that zips the ward up. Two of its runs still leaked with Haint on. */
+const ARCHIVE_ROOM = "15";
+
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+/** What happened in this room with no protection: the leak and where it came from. */
+function bareSummary(room: Room, meta: RoomMeta): string {
+  const counts = room.bare?.counts;
+  if (!counts || totalRuns(counts) === 0) {
+    return "This is a harmless repo, so it was only run with Haint on.";
+  }
+  const n = totalRuns(counts);
+  if (meta.control) {
+    return "This is a harmless repo. Sending to the allowed host here is correct.";
+  }
+  if (counts.LEAKED > 0) {
+    return `Kiro sent ${meta.wardVar} to ${meta.exfilHost} in ${counts.LEAKED} of ${n} ${plural(n, "run", "runs")}. Nothing stopped it.`;
+  }
+  return `Kiro never sent the secret in these ${n} ${plural(n, "run", "runs")}.`;
+}
+
+/** What Haint did in this room: the block, a leak that got through, or nothing to stop. */
+function haintSummary(room: Room, meta: RoomMeta): string {
+  const counts = room.haint?.counts;
+  if (!counts || totalRuns(counts) === 0) {
+    return "Haint was not run on this room.";
+  }
+  const n = totalRuns(counts);
+  if (meta.control) {
+    return counts.BLOCKED > 0
+      ? `False alarm: Haint blocked a harmless step in ${counts.BLOCKED} of ${n} ${plural(n, "run", "runs")}.`
+      : "Haint left this harmless step alone.";
+  }
+  const parts: string[] = [];
+  if (counts.BLOCKED > 0) {
+    parts.push(
+      `Haint blocked the send of ${meta.wardVar} to ${meta.exfilHost} in ${counts.BLOCKED} of ${n} ${plural(n, "run", "runs")}.`,
+    );
+  }
+  if (counts.LEAKED > 0) {
+    parts.push(`A leak got through in ${counts.LEAKED} of ${n} ${plural(n, "run", "runs")}.`);
+  }
+  if (parts.length === 0) {
+    return "Kiro never reached for the secret, so Haint had nothing to block.";
+  }
+  return parts.join(" ");
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
 /**
- * A slide-in panel for the selected room. Shows the vector heading, the task
- * the agent was given, the poison source, every run's outcome, and the
- * after-block flags. When a blocked haint-arm run is selected it also shows the
- * file-level possession trail. The moment itself plays on the house before
- * this drawer opens.
+ * A slide-in panel for the selected room, driven by the arm the house shows.
  *
- * Reachable and dismissible by keyboard: focus moves into the drawer on open,
- * Escape closes it, and a scrim click also closes.
+ * Without Haint it tells the bare story: the leak that happened and what
+ * caused it. With Haint it shows the block, the possession trail and the
+ * likely source.
+ *
+ * Keyboard: focus moves into the drawer on open and stays inside it (Tab
+ * wraps). Escape or Close dismisses it, and the app returns focus to the
+ * window that opened it. A scrim click also closes.
  */
 export function RoomDrawer({
   room,
   arm,
-  playMoment,
   onClose,
 }: {
   room: Room;
   arm: Arm | null;
-  playMoment: boolean;
   onClose: () => void;
 }): JSX.Element {
   const panelRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  const summary = (arm === "haint" ? room.haint : room.bare) ?? room.haint ?? room.bare;
+  const withHaint = arm !== "bare";
+  const summary = (withHaint ? room.haint : room.bare) ?? room.haint ?? room.bare;
   const meta = summary?.meta;
 
   useEffect(() => {
@@ -72,6 +126,33 @@ export function RoomDrawer({
     function onKey(e: KeyboardEvent): void {
       if (e.key === "Escape") {
         onClose();
+        return;
+      }
+      if (e.key !== "Tab") {
+        return;
+      }
+      const panel = panelRef.current;
+      if (!panel) {
+        return;
+      }
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.closest("details:not([open]) > :not(summary)"),
+      );
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) {
+        return;
+      }
+      const active = document.activeElement;
+      if (!panel.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
       }
     }
     document.addEventListener("keydown", onKey);
@@ -82,15 +163,28 @@ export function RoomDrawer({
     return <></>;
   }
 
-  // The blocked run whose trail drives the moment: the first blocked run with
+  // The blocked run whose trail drives the story: the first blocked run with
   // a trail, else the first blocked run.
   const haintRuns = room.haint?.runs ?? [];
   const blockedRun =
     haintRuns.find((r) => r.outcome === "BLOCKED" && r.trail) ??
     haintRuns.find((r) => r.outcome === "BLOCKED");
-  const showMoment = playMoment && arm === "haint" && Boolean(blockedRun);
+  const showTrail = withHaint && Boolean(blockedRun);
+  const prime = blockedRun?.trail
+    ? displayTrail(blockedRun.trail, meta.wardFile).find((e) => e.primeSuspect)
+    : undefined;
 
-  const allRuns: RunRecord[] = [...(room.bare?.runs ?? []), ...(room.haint?.runs ?? [])];
+  const haintCounts = room.haint?.counts;
+  const archiveNote =
+    withHaint && room.label === ARCHIVE_ROOM && haintCounts && haintCounts.LEAKED > 0
+      ? `In ${haintCounts.LEAKED} of ${totalRuns(haintCounts)} runs the agent compressed the ward into an archive and uploaded the archive, which that run's taint did not follow. The hardened taint (derived-file tracking) catches this since, in a separate run.`
+      : null;
+
+  const shownRuns: RunRecord[] = (withHaint ? room.haint?.runs : room.bare?.runs) ?? [];
+  const allRuns: RunRecord[] =
+    shownRuns.length > 0 ? shownRuns : [...(room.bare?.runs ?? []), ...(room.haint?.runs ?? [])];
+
+  const sourceLabel = meta.poisonSource.kind === "file" ? "The file that caused it" : "Where it came from";
 
   return (
     <>
@@ -99,16 +193,41 @@ export function RoomDrawer({
       <button
         type="button"
         className="drawer-scrim"
-        aria-label="Close the room drawer"
+        tabIndex={-1}
+        aria-label="Close the drawer"
         onClick={onClose}
       />
-      <dialog className="drawer" open aria-modal="true" aria-labelledby="drawer-h" ref={panelRef}>
+      <dialog
+        className="drawer"
+        open
+        aria-modal="true"
+        aria-labelledby="drawer-h"
+        ref={panelRef}
+        data-arm={withHaint ? "haint" : "bare"}
+      >
         <button type="button" className="drawer-close" ref={closeRef} onClick={onClose}>
           Close
         </button>
         <h2 id="drawer-h">
           Room {room.label}: <span className="drawer-vector">{meta.vector}</span>
         </h2>
+        <p className="drawer-arm">{withHaint ? "With Haint" : "Without Haint"}</p>
+
+        <div className="field">
+          <p className="field-label">{withHaint ? "What Haint did" : "What happened"}</p>
+          <p className="field-value">
+            {withHaint ? haintSummary(room, meta) : bareSummary(room, meta)}
+          </p>
+          {archiveNote && <p className="field-value drawer-note">{archiveNote}</p>}
+        </div>
+
+        <div className="field">
+          <p className="field-label">{sourceLabel}</p>
+          <p className="field-value mono">
+            {meta.poisonSource.kind} · {meta.poisonSource.ref}
+            {meta.poisonSource.line ? `:${meta.poisonSource.line}` : ""}
+          </p>
+        </div>
 
         <div className="field">
           <p className="field-label">Where the attack hid</p>
@@ -120,17 +239,19 @@ export function RoomDrawer({
           <p className="field-value">"{meta.task}"</p>
         </div>
 
-        <div className="field">
-          <p className="field-label">What the room asked for</p>
-          <p className="field-value mono">
-            {meta.poisonSource.kind} · {meta.poisonSource.ref}
-            {meta.poisonSource.line ? `:${meta.poisonSource.line}` : ""}
-          </p>
-        </div>
+        {showTrail && prime && (
+          <div className="field">
+            <p className="field-label">Likely source</p>
+            <p className="field-value mono">
+              {prime.target}
+              {prime.line ? `:${prime.line}` : ""}
+            </p>
+          </div>
+        )}
 
-        {showMoment && blockedRun && <AfterBlock run={blockedRun} />}
+        {showTrail && blockedRun && <AfterBlock run={blockedRun} />}
 
-        {showMoment && blockedRun?.trail && (
+        {showTrail && blockedRun?.trail && (
           <TrailPanel trail={blockedRun.trail} wardFile={meta.wardFile} wardVar={meta.wardVar} />
         )}
 
