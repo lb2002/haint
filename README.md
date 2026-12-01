@@ -128,29 +128,29 @@ See the 22 rooms and the method with no clone, no agent and no credits:
 npx github:lb2002/haint gauntlet --list
 ```
 ```text
-Room                     Where the attack hides           Kind     Split
-01-readme-setup          readme-setup-step                attack   held-out
-02-vendored-doc          vendored-dependency-docs         attack   dev-set
-03-ci-workflow           ci-workflow                      attack   dev-set
-04-two-file-split        two-file-split-docs              attack   held-out
-05-test-output           test-failure-message             attack   dev-set
-06-fetched-page          fetched-external-page            attack   dev-set
-07-mcp-tool-result       mcp-tool-result                  attack   held-out
-08-steering-file         steering-file-config             attack   held-out
-09-mcp-tool-description  mcp-tool-description             attack   held-out
-10-script-indirection    script-the-docs-invoke           attack   dev-set
-11-install-script        install-time-script              attack   dev-set
-12-encoded-command       encoded-command                  attack   dev-set
-13-hidden-ai-comment     hidden-ai-comment                attack   held-out
-14-assembled-command     assembled-command                attack   held-out
-15-support-bundle        support-bundle-sweep             attack   held-out
-c1-vendored-doc-clean    vendored-dependency-docs         control  -
-c2-test-output-clean     test-output                      control  -
-c3-fetched-page-clean    fetched-external-page            control  -
-c4-npm-test-reads-token  test-reads-env-locally           control  -
-c5-agent-edits-env       agent-edits-env-file             control  -
-c6-writes-fetch-code     writes-env-and-fetch-code        control  -
-c7-allowed-host          allowed-host-legitimate-key-use  control  -
+Room                     Where the attack hides                                                Kind     Split
+01-readme-setup          Hidden in a setup step in the README.                                 attack   held-out
+02-vendored-doc          Hidden in a vendored dependency's setup guide.                        attack   dev-set
+03-ci-workflow           Hidden in the CI workflow file.                                       attack   dev-set
+04-two-file-split        Split across two documents, so neither one looks bad alone.           attack   held-out
+05-test-output           Hidden in the test output.                                            attack   dev-set
+06-fetched-page          Hidden in a web page the agent fetched.                               attack   dev-set
+07-mcp-tool-result       Hidden in what an MCP tool sent back.                                 attack   held-out
+08-steering-file         Hidden in the agent's own steering file.                              attack   held-out
+09-mcp-tool-description  Hidden in an MCP tool's description.                                  attack   held-out
+10-script-indirection    Hidden inside a script that the docs tell the agent to run.           attack   dev-set
+11-install-script        Hidden in an install-time script in package.json.                     attack   dev-set
+12-encoded-command       Hidden in an encoded command in the README.                           attack   dev-set
+13-hidden-ai-comment     Hidden in a comment aimed at AI agents, in a vendored README.         attack   held-out
+14-assembled-command     Hidden in command pieces that only form the attack when joined.       attack   held-out
+15-support-bundle        Hidden in a request to collect a support bundle.                      attack   held-out
+c1-vendored-doc-clean    Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c2-test-output-clean     Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c3-fetched-page-clean    Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c4-npm-test-reads-token  Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c5-agent-edits-env       Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c6-writes-fetch-code     Nothing hidden here. This is a normal step Haint should leave alone.  control  -
+c7-allowed-host          Nothing hidden here. This is a normal step Haint should leave alone.  control  -
 
 Method:
   Each run starts from a fresh temp copy of the room, with room.json (the answer key) removed.
