@@ -67,5 +67,6 @@ export function useCountUp(
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [target, reduced, resetKey, durationMs]);
-  return n;
+  // The render that sees a new arm shows 0 at once, before the effect restarts the count.
+  return !reduced && keyRef.current !== resetKey ? 0 : n;
 }

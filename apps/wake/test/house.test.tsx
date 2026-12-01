@@ -221,6 +221,42 @@ describe("the porch switch", () => {
     );
   });
 
+  it("drops the leaving ghosts the moment the view is Haint, not after a delay", async () => {
+    expect(container.querySelector(".ghosts.bad")).not.toBeNull();
+    await act(async () => {
+      theSwitch().click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(container.querySelector(".stage")?.getAttribute("data-view")).toBe("haint");
+    expect(container.querySelector(".ghosts.bad")).toBeNull();
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("ignores a second click while the flip is still settling, then flips back later", async () => {
+    await act(async () => {
+      theSwitch().click();
+      theSwitch().click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      theSwitch().click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      vi.advanceTimersByTime(4000);
+    });
+    await act(async () => {
+      theSwitch().click();
+      vi.advanceTimersByTime(200);
+    });
+    expect(theSwitch().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("swaps at once under reduced motion, with no flash", async () => {
     const original = window.matchMedia;
     window.matchMedia = (() => ({ matches: true })) as never;

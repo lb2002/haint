@@ -168,7 +168,7 @@ svg.scene {
   font-variant-numeric: tabular-nums;
   color: var(--ember);
   text-shadow: 0 0 60px rgba(255, 79, 94, 0.4);
-  transition: color 0.9s, text-shadow 0.9s;
+  /* no colour transition: the number is never red under the Haint heading */
 }
 
 .big small {
@@ -1994,8 +1994,8 @@ section.tempt.doorstep {
 /* the first-run guide: small, in the corner, never over the house */
 .guide {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  right: 16px;
+  top: 16px;
   z-index: 5;
   max-width: 300px;
   padding: 12px 14px;
@@ -2029,4 +2029,18 @@ section.tempt.doorstep {
 
 .sound-toggle {
   pointer-events: auto;
+}
+
+/* keep the final figure with its sentence */
+.nb {
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .guide {
+    left: 12px;
+    right: 12px;
+    top: 8px;
+    max-width: none;
+  }
 }

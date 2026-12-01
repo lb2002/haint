@@ -57,8 +57,8 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-/** Where the scene fades its window labels and the tower on the way to the quiet view. */
-const BAD_GONE_MS = 1300;
+/** The longest a flip may take to settle. A second click inside it is ignored. */
+const SETTLE_CAP_MS = 4000;
 
 /** Start a one-shot SMIL animation the moment its element mounts. The reference is stable, so a re-render does not restart it. */
 function startOnMount(el: SVGAnimationElement | null): void {
@@ -193,8 +193,6 @@ export function Stage({
   const n = model.numbers;
   const reduced = useReducedMotion();
   const narrow = useNarrow();
-  // A page that loads already on the Haint view starts at rest: no fade to play.
-  const [badGone, setBadGone] = useState(view === "haint");
   const [flash, setFlash] = useState(0);
   // The one-shot lightning is mounted only while it plays and removed by a JS
   // timer, so it can never linger as a frozen wash if the tab is backgrounded and
@@ -208,6 +206,9 @@ export function Stage({
   const sceneRef = useRef<SVGSVGElement>(null);
 
   const withHaint = view === "haint";
+  // The bare scene's ghosts, bats and tower label stop the moment the view is Haint.
+  // Nothing animates back toward the bare state after the flip.
+  const badGone = withHaint;
   const target = withHaint ? n.haintBlocked : n.bareLeaked;
   // Reset to 0 on the flip (resetKey = view) so the bare leak count never sits
   // under "with Haint on. It blocked" in the leak colour while it counts across.
@@ -219,6 +220,8 @@ export function Stage({
   // Ghosts that turn back are removed once the last jar has lit.
   const lastJarMs = model.jars.reduce((m, j) => Math.max(m, j.delayMs), 0);
   const [returnDone, setReturnDone] = useState(view === "haint");
+  // A flip in progress cannot be re-entered: set at the click, cleared once it settles.
+  const settling = useRef<number | null>(null);
   const [soundOn, setSoundOn] = useState(soundPref);
 
   function toggleSound(): void {
@@ -233,7 +236,7 @@ export function Stage({
 
   // Flip with a flash, then change the view 90 ms in so the lightning covers the swap.
   function toggle(): void {
-    if (pending.current !== null) {
+    if (pending.current !== null || settling.current !== null) {
       return;
     }
     const next: View = view === "bare" ? "haint" : "bare";
@@ -244,6 +247,12 @@ export function Stage({
       onViewChange(next);
       return;
     }
+    settling.current = window.setTimeout(
+      () => {
+        settling.current = null;
+      },
+      90 + Math.min(SETTLE_CAP_MS - 90, Math.max(lastJarMs + 300, 1400)),
+    );
     setFlash((f) => f + 1);
     setFlashOn(true);
     if (flashTimer.current !== null) {
@@ -263,23 +272,12 @@ export function Stage({
       if (flashTimer.current !== null) {
         window.clearTimeout(flashTimer.current);
       }
+      if (settling.current !== null) {
+        window.clearTimeout(settling.current);
+      }
     },
     [],
   );
-
-  // The ghosts and the tower are removed once their fade has finished, so they stop animating.
-  useEffect(() => {
-    if (view === "bare") {
-      setBadGone(false);
-      return;
-    }
-    if (reduced) {
-      setBadGone(true);
-      return;
-    }
-    const id = window.setTimeout(() => setBadGone(true), BAD_GONE_MS);
-    return () => window.clearTimeout(id);
-  }, [view, reduced]);
 
   // The turn-back flights end as the last jar lights, then they are removed.
   useEffect(() => {
@@ -420,7 +418,7 @@ export function Stage({
   const claimHaint =
     n.haintNamedTop1 === undefined
       ? "Each jar is a leak Haint blocked. It offered a likely source every time."
-      : `Each jar is a leak Haint blocked. It named the source correctly in ${n.haintNamedTop1} of ${n.haintBlocked}.`;
+      : null;
   const leakedRoom =
     n.haintLeakedRooms.length === 1 ? n.haintLeakedRooms[0]?.match(/^\d+/)?.[0] : undefined;
   const gotThrough = `${n.haintLeaked} got through${leakedRoom ? `, zipped up in room ${Number(leakedRoom)}` : ""}.`;
@@ -473,7 +471,14 @@ export function Stage({
           </div>,
           <div className="notes">
             <p className="claim got-through">{gotThrough}</p>
-            <p className="claim">{claimHaint}</p>
+            <p className="claim">
+              {claimHaint ?? (
+                <>
+                  Each jar is a leak Haint blocked. It named the source correctly in{" "}
+                  <span className="nb">{`${n.haintNamedTop1} of ${n.haintBlocked}.`}</span>
+                </>
+              )}
+            </p>
             <p className="fine">{controlFine}</p>
           </div>,
         )}

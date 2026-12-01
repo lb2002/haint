@@ -65,6 +65,14 @@ export function App(): JSX.Element {
   // The first-run guide shows once per browser, until it is dismissed.
   const [guide, setGuide] = useState(() => shouldShowGuide(prefersReducedMotion()));
 
+  // The first switch flip or window click ends the guide for good.
+  function endGuide(): void {
+    if (guide) {
+      dismissGuide();
+      setGuide(false);
+    }
+  }
+
   useEffect(() => {
     loadResults()
       .then(setFile)
@@ -192,6 +200,7 @@ export function App(): JSX.Element {
     : 0;
 
   function onSelect(roomId: string, arm: Arm | null, playMoment: boolean): void {
+    endGuide();
     // A second click on the window that is playing its moment opens the drawer now.
     if (roomId === state.selectedRoomId && !drawerReady) {
       setDrawerReady(true);
@@ -225,7 +234,10 @@ export function App(): JSX.Element {
         model={model}
         runsPerRoom={runsPerRoom}
         view={view}
-        onViewChange={setView}
+        onViewChange={(v) => {
+          endGuide();
+          setView(v);
+        }}
         textMode={textMode}
         onToggleText={() => setTextMode((v) => !v)}
         onShowRegister={showRegister}

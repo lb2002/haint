@@ -159,6 +159,19 @@ describe("the flip", () => {
 });
 
 describe("the first-run guide", () => {
+  it("is dismissed by the first switch flip, with no button press", async () => {
+    await mount();
+    expect(container.querySelector(".guide")).not.toBeNull();
+    await act(async () => {
+      theSwitch().click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(container.querySelector(".guide")).toBeNull();
+    expect(window.localStorage.getItem(GUIDE_KEY)).toBe("1");
+  });
+
   it("shows on a first visit, and never again once dismissed", async () => {
     await mount();
     expect(container.querySelector(".guide")?.textContent).toContain(
