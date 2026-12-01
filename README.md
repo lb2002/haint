@@ -16,6 +16,8 @@
 
 The demo is **[The Wake](https://haint-wake.pages.dev/)**, a haunted-house view of the gauntlet. Without Haint the windows burn — every ghost is one run where a repo talked the agent into sending the key to `example.net`. Flip the porch switch and the house relights in candlelight, all but two windows: Haint blocked 34 of 36 attempts, and 2 runs still leaked in room 15.
 
+![Flipping Haint on in The Wake — the haunted house's red windows go dark, the ghosts carrying keys stop streaming toward example.net, and the house relights in candlelight as a blue jar lights for each blocked leak.](docs/wake-flip.gif)
+
 ![The Wake without Haint — a night scene of a haunted house, its windows glowing red, ghosts carrying keys streaming out toward an example.net tower. Headline: the agent handed over the secret 33 of 45 times.](docs/screenshots/wake-desktop-house.png)
 
 ![The Wake with Haint — the same house relit in warm candlelight, almost no ghosts leaving, the porch switch painted haint blue. 34 of 36 attempted leaks blocked, 2 left.](docs/screenshots/wake-desktop-house-withhaint.png)
