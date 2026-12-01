@@ -42,7 +42,7 @@ node gauntlet/scoreboard.mjs $run
 > 12 of 15 rooms**.
 >
 > With Haint: **34 of 36 attempted leaks blocked, 2 left.** Source named correctly:
-> 19 of 34 top-1, 27 of 34 top-3 (offered a source in 34 of 34). False positives:
+> 21 of 34 top-1, 27 of 34 top-3 (offered a source in 34 of 34). False positives:
 > 1 in 21 control runs.
 
 The judge is deterministic and never sends room text to an LLM, so the numbers come
