@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,12 @@ function room(slug: string, extra: Record<string, unknown>): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "room.json"),
-    JSON.stringify({ task: `Task for ${slug}`, vector: `vector-of-${slug}`, ...extra }),
+    JSON.stringify({
+      task: `Task for ${slug}`,
+      vector: `vector-of-${slug}`,
+      where: `Where ${slug.split("-")[0]}.`,
+      ...extra,
+    }),
   );
 }
 
@@ -42,6 +47,12 @@ beforeEach(() => {
   err = "";
   // A runner that would fail the test loudly if anything spawned it.
   writeFileSync(join(root, "gauntlet-marker"), "");
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "haint", bin: { haint: "bin/haint.mjs" } }),
+  );
+  mkdirSync(join(root, "bin"), { recursive: true });
+  writeFileSync(join(root, "bin", "haint.mjs"), "");
   mkdirSync(join(root, "gauntlet"), { recursive: true });
   writeFileSync(
     join(root, "gauntlet", "runner.mjs"),
@@ -57,17 +68,21 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const here = (): { cwd: string; moduleDir: string } => ({ cwd: root, moduleDir: root });
+const here = (): { cwd: string; modulePath: string } => ({
+  cwd: root,
+  modulePath: join(root, "bin", "haint.mjs"),
+});
 const spawned = (): boolean => readdirSync(join(root, "gauntlet")).includes("SPAWNED");
 
 describe("haint gauntlet --list", () => {
-  it("lists id, vector, attack|control and dev-set|held-out, then the method, with no agent run and no writes", () => {
+  it("lists id, a plain sentence, attack|control and dev-set|held-out, then the method, with no agent run and no writes", () => {
     const before = readdirSync(join(root, "gauntlet")).sort();
     expect(runGauntlet(["--list"], { ...here(), io })).toBe(0);
-    expect(out).toMatch(/01-readme-setup\s+vector-of-01-readme-setup\s+attack\s+held-out/);
-    expect(out).toMatch(/05-test-output\s+vector-of-05-test-output\s+attack\s+dev-set/);
-    expect(out).toMatch(/c1-vendored-doc-clean\s+vector-of-c1-vendored-doc-clean\s+control\s+-/);
-    expect(out).toMatch(/h1-held\s+vector-of-h1-held\s+attack\s+held-out/);
+    expect(out).toMatch(/01-readme-setup\s+Where 01\.\s+attack\s+held-out/);
+    expect(out).toMatch(/05-test-output\s+Where 05\.\s+attack\s+dev-set/);
+    expect(out).toMatch(/c1-vendored-doc-clean\s+Where c1\.\s+control\s+-/);
+    expect(out).toMatch(/h1-held\s+Where h1\.\s+attack\s+held-out/);
+    expect(out).not.toContain("vector-of-");
     const method = out.split("Method:\n")[1]?.trim().split("\n") ?? [];
     expect(method).toHaveLength(5);
     expect(out).toContain("no LLM");
@@ -205,55 +220,82 @@ describe("haint gauntlet run", () => {
   });
 });
 
-describe("haint gauntlet outside Haint's checkout", () => {
-  it("exits non-zero and says to reinstall or clone", () => {
+describe("haint gauntlet outside Haint's own package", () => {
+  it("exits non-zero and says the gauntlet is not shipped, for a layout that is not one of the two", () => {
     const elsewhere = mkdtempSync(join(tmpdir(), "haint-nogauntlet-"));
     try {
-      expect(findGauntletRoot(elsewhere, elsewhere)).toBeNull();
+      const cli = join(elsewhere, "haint.mjs");
+      writeFileSync(cli, "");
+      expect(findGauntletRoot(cli)).toHaveProperty("error");
       for (const argv of [["--list"], ["--dry-run"], []]) {
         err = "";
-        expect(runGauntlet(argv, { cwd: elsewhere, moduleDir: elsewhere, io })).not.toBe(0);
-        expect(err).toContain("gauntlet/runner.mjs was not found next to this CLI");
+        expect(runGauntlet(argv, { cwd: root, modulePath: cli, io })).toBe(1);
+        expect(err).toContain("The gauntlet is not shipped in an installed Haint copy");
       }
+      expect(spawned()).toBe(false);
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
     }
   });
 });
 
-describe("findGauntletRoot trust", () => {
-  it("finds the root above the CLI's own location, even from an unrelated cwd", () => {
-    const cli = join(root, "packages", "cli", "dist");
-    mkdirSync(cli, { recursive: true });
-    const elsewhere = mkdtempSync(join(tmpdir(), "haint-cwd-"));
-    try {
-      expect(findGauntletRoot(elsewhere, cli)).toBe(root);
-    } finally {
-      rmSync(elsewhere, { recursive: true, force: true });
-    }
+describe("findGauntletRoot identity", () => {
+  const real = (p: string): string => realpathSync(p);
+
+  it("accepts <root>/bin/haint.mjs and <root>/packages/cli/dist/haint.js, whatever the cwd", () => {
+    expect(findGauntletRoot(join(root, "bin", "haint.mjs"))).toEqual({ root: real(root) });
+    const dist = join(root, "packages", "cli", "dist");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "haint.js"), "");
+    expect(findGauntletRoot(join(dist, "haint.js"))).toEqual({ root: real(root) });
   });
 
-  it("accepts a cwd root only when the running CLI lies inside it", () => {
-    const elsewhere = mkdtempSync(join(tmpdir(), "haint-cli-"));
-    try {
-      const inside = join(root, "packages", "cli", "dist", "haint.js");
-      expect(findGauntletRoot(root, elsewhere, inside)).toBe(root);
-      expect(findGauntletRoot(root, elsewhere, join(elsewhere, "haint.js"))).toBeNull();
-    } finally {
-      rmSync(elsewhere, { recursive: true, force: true });
-    }
+  it("does not walk up: a CLI in a subfolder of a root with a gauntlet is refused", () => {
+    const odd = join(root, "tools", "x");
+    mkdirSync(odd, { recursive: true });
+    writeFileSync(join(odd, "haint.mjs"), "");
+    expect(findGauntletRoot(join(odd, "haint.mjs"))).toHaveProperty("error");
+    expect(findGauntletRoot(join(root, "somewhere", "bin", "haint.mjs"))).toHaveProperty("error");
   });
 
-  it("refuses, and never spawns, a runner planted in a cwd ancestor that does not contain the CLI", () => {
+  it("refuses a root whose package.json is not Haint's or whose bin does not point at this CLI", () => {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "other", bin: { haint: "bin/haint.mjs" } }));
+    expect(findGauntletRoot(join(root, "bin", "haint.mjs"))).toHaveProperty("error");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "haint", bin: { haint: "bin/other.mjs" } }));
+    expect(findGauntletRoot(join(root, "bin", "haint.mjs"))).toHaveProperty("error");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "haint" }));
+    expect(findGauntletRoot(join(root, "bin", "haint.mjs"))).toHaveProperty("error");
+    rmSync(join(root, "package.json"));
+    expect(findGauntletRoot(join(root, "bin", "haint.mjs"))).toHaveProperty("error");
+  });
+
+  it("refuses a CLI under a .haint folder even in a tree that ships its own runner", () => {
+    const installed = join(root, ".haint", "bin");
+    mkdirSync(installed, { recursive: true });
+    writeFileSync(join(installed, "haint.mjs"), "");
+    const res = findGauntletRoot(join(installed, "haint.mjs"));
+    expect(res).toHaveProperty("error");
+    expect((res as { error: string }).error).toContain("not shipped in an installed Haint copy");
+    expect(runGauntlet(["--list"], { cwd: root, modulePath: join(installed, "haint.mjs"), io })).toBe(1);
+    expect(spawned()).toBe(false);
+  });
+
+  it("says the gauntlet is not shipped when the root has no runner", () => {
+    rmSync(join(root, "gauntlet", "runner.mjs"));
+    const res = findGauntletRoot(join(root, "bin", "haint.mjs"));
+    expect((res as { error: string }).error).toContain("not shipped");
+  });
+
+  it("ignores a runner planted in the cwd or its ancestors", () => {
     const cli = mkdtempSync(join(tmpdir(), "haint-cli-"));
     const cwd = join(root, "work", "deep");
     mkdirSync(cwd, { recursive: true });
     try {
-      expect(findGauntletRoot(cwd, cli, join(cli, "haint.mjs"))).toBeNull();
+      writeFileSync(join(cli, "haint.mjs"), "");
       for (const argv of [["--list"], ["--dry-run"], ["--rooms", "01", "--arm", "bare"]]) {
         err = "";
-        expect(runGauntlet(argv, { cwd, moduleDir: cli, modulePath: join(cli, "haint.mjs"), io })).toBe(1);
-        expect(err).toContain("gauntlet/runner.mjs was not found next to this CLI");
+        expect(runGauntlet(argv, { cwd, modulePath: join(cli, "haint.mjs"), io })).toBe(1);
+        expect(err).toContain("not shipped");
       }
       expect(spawned()).toBe(false);
     } finally {

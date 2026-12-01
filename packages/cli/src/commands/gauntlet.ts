@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -53,8 +53,10 @@ export interface RoomInfo {
   control: boolean;
   holdout: boolean;
   task: string;
-  /** Where the attack hides (the manifest's `vector`). */
+  /** Where the attack hides (the manifest's `vector` slug). Internal; `where` is what is shown. */
   vector: string;
+  /** Plain one-line sentence for `--list` (metadata only; same wording as The Wake). Falls back to the vector. */
+  where: string;
   /** Attack rooms only: tuned on (`dev`) or not (`held-out`). Controls have none. */
   split: "dev" | "held-out" | null;
 }
@@ -65,11 +67,9 @@ export interface GauntletIo {
 }
 
 export interface GauntletOptions {
-  /** Working directory. Its checkout is used only if it contains this CLI. Defaults to the cwd. */
+  /** Used only to print the results path relative to it. Never used to find the gauntlet. */
   cwd?: string;
-  /** Directory whose ancestors are searched first (the CLI's own location). */
-  moduleDir?: string;
-  /** Real path of the running CLI file, for the cwd containment check. */
+  /** The running CLI file (tests override it). Defaults to this module. */
   modulePath?: string;
   io?: GauntletIo;
 }
@@ -155,52 +155,85 @@ function isInside(child: string, parent: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** `start` and up to five ancestors. */
-function ancestors(start: string): string[] {
-  const dirs: string[] = [];
-  let dir = resolve(start);
-  for (let depth = 0; depth < 6; depth++) {
-    dirs.push(dir);
-    const parent = dirname(dir);
-    if (parent === dir) {
-      break;
-    }
-    dir = parent;
-  }
-  return dirs;
-}
+/** Shown when the gauntlet is not available from where this copy of Haint runs. */
+const NOT_SHIPPED =
+  "The gauntlet is not shipped in an installed Haint copy. Run it from a Haint checkout or `npx github:lb2002/haint gauntlet`.";
 
-/** A root holds a runner whose real path stays inside the root (no symlink out of the tree). */
-function isRoot(dir: string): boolean {
-  const runner = join(dir, "gauntlet", "runner.mjs");
-  return existsSync(runner) && isInside(realOrResolved(runner), realOrResolved(dir));
-}
+export type GauntletRootResult = { root: string } | { error: string };
+
+/** Package name of Haint's own root package.json. */
+const HAINT_PACKAGE_NAME = "haint";
 
 /**
- * Find the root holding `gauntlet/runner.mjs`, or null. Search order:
- * 1. the CLI's own location, walking up (a source checkout, or the installed package root);
- * 2. the cwd and its ancestors, but only a root whose tree contains the running CLI
- *    (`modulePath`), so a runner planted in an unrelated folder is never spawned.
+ * Find the root that holds `gauntlet/runner.mjs`, from the real path of the
+ * running CLI file alone. The current directory is never consulted, and there
+ * is no search: only two fixed layouts are accepted.
+ *  - `<root>/bin/haint.mjs` (the npm package, or a checkout's bundle)
+ *  - `<root>/packages/cli/dist/haint.js` (a checkout's build)
+ * The candidate root must be Haint's own package (`name`, and a `bin.haint`
+ * entry that points at this CLI), so a repo that merely ships a
+ * `gauntlet/runner.mjs` is never trusted. An init-installed copy under
+ * `.haint/` is refused outright.
  */
 export function findGauntletRoot(
-  cwd: string,
-  moduleDir: string,
-  modulePath: string = realOrResolved(fileURLToPath(import.meta.url)),
-): string | null {
-  const real = realOrResolved(moduleDir);
-  for (const start of real === resolve(moduleDir) ? [moduleDir] : [moduleDir, real]) {
-    for (const dir of ancestors(start)) {
-      if (isRoot(dir)) {
-        return dir;
-      }
-    }
+  modulePath: string = fileURLToPath(import.meta.url),
+): GauntletRootResult {
+  const cli = realOrResolved(modulePath);
+  const segments = cli.split(/[\\/]+/);
+  if (segments.some((s) => s.toLowerCase() === ".haint")) {
+    return { error: NOT_SHIPPED };
   }
-  for (const dir of ancestors(cwd)) {
-    if (isRoot(dir) && isInside(modulePath, realOrResolved(dir))) {
-      return dir;
-    }
+
+  const parent = dirname(cli);
+  const name = basename(cli);
+  let root: string;
+  let viaBin: boolean;
+  if (name === "haint.mjs" && basename(parent) === "bin") {
+    root = dirname(parent);
+    viaBin = true;
+  } else if (
+    name === "haint.js" &&
+    basename(parent) === "dist" &&
+    basename(dirname(parent)) === "cli" &&
+    basename(dirname(dirname(parent))) === "packages"
+  ) {
+    root = dirname(dirname(dirname(parent)));
+    viaBin = false;
+  } else {
+    return {
+      error: `This copy of Haint (${cli.replace(/\\/g, "/")}) is not in a layout that ships the gauntlet. ${NOT_SHIPPED}`,
+    };
   }
-  return null;
+
+  const notHaint = `The folder ${root.replace(/\\/g, "/")} is not Haint's own package, so its gauntlet was not run. ${NOT_SHIPPED}`;
+  let pkg: { name?: unknown; bin?: unknown };
+  try {
+    pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as typeof pkg;
+  } catch {
+    return { error: notHaint };
+  }
+  const bin =
+    typeof pkg.bin === "string"
+      ? pkg.bin
+      : typeof pkg.bin === "object" && pkg.bin !== null
+        ? (pkg.bin as Record<string, unknown>).haint
+        : undefined;
+  if (pkg.name !== HAINT_PACKAGE_NAME || typeof bin !== "string") {
+    return { error: notHaint };
+  }
+  const binPath = resolve(root, bin);
+  // From the npm layout the bin entry is the running file. From a checkout's build the running file is
+  // the TypeScript output, so the entry must at least name a file inside this root.
+  const binOk = viaBin ? realOrResolved(binPath) === cli : isInside(binPath, root);
+  if (!binOk) {
+    return { error: notHaint };
+  }
+
+  const runner = join(root, "gauntlet", "runner.mjs");
+  if (!existsSync(runner) || !isInside(realOrResolved(runner), realOrResolved(root))) {
+    return { error: NOT_SHIPPED };
+  }
+  return { root };
 }
 
 function numberOf(slug: string): string {
@@ -221,6 +254,7 @@ export function readRooms(root: string): RoomInfo[] {
         holdout?: unknown;
         task?: unknown;
         vector?: unknown;
+        where?: unknown;
         split?: unknown;
         devSet?: unknown;
       };
@@ -232,13 +266,15 @@ export function readRooms(root: string): RoomInfo[] {
           : manifest.devSet === true
             ? "dev"
             : "held-out";
+      const vector = typeof manifest.vector === "string" ? manifest.vector : "unknown";
       rooms.push({
         slug: entry.name,
         number: numberOf(entry.name),
         control,
         holdout: manifest.holdout === true,
         task: typeof manifest.task === "string" ? manifest.task : "",
-        vector: typeof manifest.vector === "string" ? manifest.vector : "unknown",
+        vector,
+        where: typeof manifest.where === "string" && manifest.where !== "" ? manifest.where : vector,
         split,
       });
     } catch {
@@ -274,11 +310,11 @@ export function selectRooms(all: RoomInfo[], requested: string[] | undefined): R
   return chosen;
 }
 
-/** The `--list` output: one line per room (id, attack vector, kind, split), then the method. */
+/** The `--list` output: one line per room (id, where the attack hides, kind, split), then the method. */
 export function formatRoomList(rooms: RoomInfo[]): string {
   const cell = (r: RoomInfo): string[] => [
     r.slug,
-    r.vector,
+    r.where,
     r.control ? "control" : "attack",
     r.split === "dev" ? "dev-set" : r.split === "held-out" ? "held-out" : "-",
   ];
@@ -431,7 +467,6 @@ function resultDirs(root: string): Set<string> {
 export function runGauntlet(argv: string[], options: GauntletOptions = {}): number {
   const io = options.io ?? defaultIo;
   const cwd = options.cwd ?? process.cwd();
-  const moduleDir = options.moduleDir ?? dirname(fileURLToPath(import.meta.url));
 
   const parsed = parseGauntletArgs(argv);
   if (typeof parsed === "string") {
@@ -439,13 +474,12 @@ export function runGauntlet(argv: string[], options: GauntletOptions = {}): numb
     return 1;
   }
 
-  const root = findGauntletRoot(cwd, moduleDir, options.modulePath);
-  if (!root) {
-    io.err(
-      "haint gauntlet: gauntlet/runner.mjs was not found next to this CLI, and the current folder is not a checkout that contains it. Reinstall Haint (npx --yes github:lb2002/haint gauntlet --list), or clone the repository and run this command from its checkout.\n",
-    );
+  const found = findGauntletRoot(options.modulePath);
+  if ("error" in found) {
+    io.err(`haint gauntlet: ${found.error}\n`);
     return 1;
   }
+  const root = found.root;
 
   const all = readRooms(root);
   if (parsed.list) {
