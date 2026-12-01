@@ -41,8 +41,9 @@ beforeAll(() => {
   expect(tgz).toBeDefined();
   const target = join(scratch, "install");
   mkdirSync(target);
-  // --force-local: GNU tar on Windows otherwise reads the "C:\..." archive path as a remote host.
-  const untar = spawnSync("tar", ["--force-local", "-xzf", join(packDir, tgz as string)], { cwd: target, encoding: "utf8" });
+  // Extract with a relative archive name from packDir, so neither GNU tar (which reads "C:\..." as a
+  // remote host) nor bsdtar (which has no --force-local) chokes on the Windows path.
+  const untar = spawnSync("tar", ["-xzf", tgz as string, "-C", join("..", "install")], { cwd: packDir, encoding: "utf8" });
   expect(untar.status, untar.stderr).toBe(0);
   installed = join(target, "package");
   empty = join(scratch, "empty");
