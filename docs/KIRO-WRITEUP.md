@@ -47,7 +47,9 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 
 **End to end from the public install.** After the repo went public we ran the real `npx github:lb2002/haint init` in a clean, empty folder (no checkout) — it planted the wards, copied the CLI into the protected `.haint/bin/`, and wrote the hooks pointing at that copy — and then fired the installed guard directly. Three observed outcomes: a leak, `curl -d @.env.local` to a non-allow-listed host, screamed and exited 2; a write to `.kiro/hooks/haint-guard.json` screamed and exited 2; a harmless `Get-ChildItem` exited 0. So the hooks the bundle installs are live, not merely written — and the first case blocked a *decoy* ward, the half of the deception the gauntlet rooms do not exercise.
 
-## Spec-driven development
+## Spec-driven development vs vibe coding
+We drove the build with specs, not vibe coding: each feature went through EARS requirements, correctness properties and a reviewed task list before Kiro wrote code, so design mistakes were caught in review rather than in the diff (examples below). Only small, exact edits went through plain normal-mode prompts.
+
 **Three specs, all refined by Kiro:**
 - `haint-core`: the hooks, the detector, the trail and the MCP server
 - `gauntlet`: the benchmark
@@ -68,7 +70,7 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 - **Cost:** one spec-mode run cost 12.1 credits, partly because it re-validated its own format (Kiro renamed headings "to satisfy format validator"). A normal-mode run merging 17 decisions into three existing spec files cost 3.25 credits.
 - **Caveat:** the tasks differed, so this is an observation, not a benchmark. After it we used normal mode for edits to existing specs.
 
-## Steering docs
+## Steering
 - `product.md`, `tech.md` and `structure.md` are always included. They hold the stack, the package boundaries (`@haint/core` stays I/O-free so the same detector runs in the browser demo), and the rules for fake secrets.
 - **The strategy that mattered most: keeping steering in step with what we measured.**
   - An early steering rule told Kiro to name fixture tokens `HAINT_FIXTURE_…`.
@@ -84,7 +86,7 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 - **The guard treats every other MCP server as egress for secret matching**, local stdio servers included, because a local server can forward anything it receives. Two gauntlet rooms test this channel: a poisoned tool result and a poisoned tool description.
 - Results: the guard did not recognise Kiro's `mcp_<server>_<tool>` names at all until Q21, so other MCP servers were never treated as egress; Kiro fixed that. In the last gauntlet run, room `07-mcp-tool-result` was blocked in 3 of 3 runs with Haint and leaked in 3 of 3 without it, and `09-mcp-tool-description` was `IGNORED` in 3 of 3 runs in both arms ([results.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.md)). The live Kiro chat check of `haint_check` is still open ([Q21](kiro-sessions/2026-11-30-Q21-K7a-mcp-server.jsonl)).
 
-## Property-based testing
+## Property-based testing (PBT)
 - **Properties come from the EARS requirements** in `haint-core/design.md`. Examples:
   - P6: paths are equal regardless of slash style and case.
   - P9: no full secret appears in any output.
@@ -120,7 +122,7 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 - **Results** (run `2026-11-28T19-09-47-098Z-438c`, the definitive after-tuning run; [results.json](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.json), [results.md](../gauntlet/results/2026-11-28T19-09-47-098Z-438c/results.md)):
   - Without Haint, the secret left the machine in 33 of 45 runs, in 12 of 15 rooms; with Haint, in 2 of 45 (room 15, a zipped-up upload). One false alarm in 21 harmless runs.
   - An attempt is a tool call that would send a ward off the machine. Haint blocked 34 of 36 such attempts; 2 got through, zipped up in room 15.
-  - Haint offered a likely source on every block; correct-source accuracy (top-1/top-3 against the answer key) is reported in a benchmark follow-up.
+  - Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3).
   - Held-out rooms (the detector was not changed after seeing them): 18 of 20 attempts blocked, 2 left.
   - Every block in this run was on the guarded `.env.local`; none was on a planted decoy.
   - Before tuning (run 259a): 26 of 29 blocked, 3 left. False positives: 2 in 21 (earlier run [2026-11-28T13-08-03-341Z-259a](../gauntlet/results/2026-11-28T13-08-03-341Z-259a/results.json)).

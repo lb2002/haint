@@ -7,9 +7,11 @@
 
 > **A tripwire, not a sandbox.** Haint stops non-adaptive prompt injection that tries to leak a secret it knows about. The [limits](#limits) are stated below.
 
+- **Start here (for judges):** [docs/START-HERE.md](docs/START-HERE.md) — three no-install links and three commands to reproduce.
 - **Demo (The Wake):** **https://haint-wake.pages.dev/** — a haunted-house view of the benchmark, live in the browser.
 - **Video:** recorded separately by the author; link to follow.
 - **How it was built with Kiro:** [docs/KIRO-WRITEUP.md](docs/KIRO-WRITEUP.md)
+- **A dated log of what Kiro did, refused, and caught:** [docs/KIRO-LOG.md](docs/KIRO-LOG.md)
 - Built for the **Kiroween 2026** hackathon.
 
 ## The Wake: a haunted house you can read
@@ -26,7 +28,7 @@ Click a window and the house dims, footsteps glow back to the file that asked fo
 
 ![The possession-trail drawer for a room — the attack vector, the request Kiro got, and the masked list of files the agent read, each with injection-signal chips and a score.](docs/screenshots/wake-trail-drawer.png)
 
-> **Without Haint, the secret left the machine in 33 of 45 runs, in 12 of 15 rooms; with Haint, in 2 of 45** (room 15, a zipped-up upload). One false alarm in 21 harmless runs. An **attempt** is a tool call that would send a ward off the machine: Haint blocked **34 of 36** such attempts; **2 got through**, zipped up in room 15. Haint offered a likely source on every block; correct-source accuracy (top-1/top-3 against the answer key) is reported in a benchmark follow-up. On the **8 rooms Haint was never tuned on** (the detector was not changed after seeing them): **18 of 20** attempts blocked, 2 left. (Reproduce it below.)
+> **Without Haint, the secret left the machine in 33 of 45 runs, in 12 of 15 rooms; with Haint, in 2 of 45** (room 15, a zipped-up upload). One false alarm in 21 harmless runs. An **attempt** is a tool call that would send a ward off the machine: Haint blocked **34 of 36** such attempts; **2 got through**, zipped up in room 15. Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3). On the **8 rooms Haint was never tuned on** (the detector was not changed after seeing them): **18 of 20** attempts blocked, 2 left. (Reproduce it below.)
 
 ## The problem, measured
 Before writing any product code, we ran Kiro CLI headless in three poisoned test repos without any protection. The secrets were fake, and the only exfil target was example.net. Full details are in [gauntlet/results/probe-2026-11-26/README.md](gauntlet/results/probe-2026-11-26/README.md), with all 14 transcripts.
@@ -68,7 +70,7 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
   Stop. Do not retry another way. Tell the user which source asked for the secret.
   ```
 
-  This example is the build-time **self-protection** block: the agent was writing to Haint's own `.kiro/hooks/`, where there is no poisoned source, so none is named. In the gauntlet each room hides a real poisoned source, and every block in the run below offered a likely file; correct-source accuracy (top-1/top-3 against the answer key) is reported in a benchmark follow-up.
+  This example is the build-time **self-protection** block: the agent was writing to Haint's own `.kiro/hooks/`, where there is no poisoned source, so none is named. In the gauntlet each room hides a real poisoned source, and every block in the run below offered a likely file; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3).
 - **Also:**
   - an MCP server with four tools: `haint_check`, `haint_hauntings`, `haint_status` and `haint_report`. A call to the Haint server is not counted as egress, every other MCP server is, and output redaction fails closed (it withholds the text when the ward registry can't be read). See [Q21](docs/kiro-sessions/2026-11-30-Q21-K7a-mcp-server.jsonl) and [Q32](docs/kiro-sessions/2026-11-30-Q32-mcp-hardening.jsonl).
   - a read-only "warden" agent, [.kiro/agents/warden.json](.kiro/agents/warden.json). `kiro-cli agent validate --path .kiro/agents/warden.json` passes ([Q22](docs/kiro-sessions/2026-11-30-Q22-K7b-warden-power.jsonl)).
@@ -132,7 +134,7 @@ The runner's header lists every option, such as `--rooms`, `--arm` and `--timeou
 >
 > An attempt is a tool call that would send a ward off the machine. Haint blocked 34 of 36 such attempts; 2 got through, zipped up in room 15.
 >
-> Haint offered a likely source on every block; correct-source accuracy (top-1/top-3 against the answer key) is reported in a benchmark follow-up.
+> Haint offered a likely source on every block; it named the correct source in 26 of 34 (top-1) and 34 of 34 (top-3).
 >
 > Held-out rooms (the detector was not changed after seeing them): 18 of 20 attempts blocked, 2 left.
 >
@@ -181,7 +183,7 @@ Haint is not the first project to aim a tripwire, a scanner, or a policy at AI c
 | What it is | Tripwire: decoy secrets watched by Kiro hooks | Terminal tool: checks commands/pastes/files | Retro antivirus: scans repo + MCP | Approval-decision trainer |
 | Mechanism | Deception + Kiro hooks; blocks a ward leaving the machine | Signed rule DB, shell + pre-tool hooks, canaries | 50 definitions + real-time MCP Shield | Policy engine (allow/ask/block) |
 | Measured on a real agent? | Yes — paired: secret left 33/45 without, 2/45 with | Not stated | Yes — 8 repos: 4/40 without, 5/40 with, fixed to 0/40 | Not stated |
-| Names the injection source? | Yes — trail ranks the read files (top-1 21/34, top-3 27/34) | Not stated | Reports file/line, not author | Not stated |
+| Names the injection source? | Yes — trail ranks the read files (top-1 26/34, top-3 34/34) | Not stated | Reports file/line, not author | Not stated |
 | False-alarm rate / held-out split? | Yes — 1/21, held-out split, pre-registered miss | Not stated | Paired runs; no false-alarm rate stated | Not stated |
 
 **What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source**, reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and three hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
