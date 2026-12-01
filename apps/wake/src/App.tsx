@@ -7,6 +7,7 @@ import { TemptPanel } from "./components/TemptPanel.js";
 import { TuningLine } from "./components/TuningLine.js";
 import { loadResults } from "./data/results.js";
 import type { Arm, ResultsFile } from "./data/types.js";
+import { buildQuery, parseDeepLink, resolveRoomId } from "./store/deepLink.js";
 import { buildSections } from "./store/house.js";
 import { prefersReducedMotion } from "./store/motion.js";
 import { initialState, reducer } from "./store/reducer.js";
@@ -51,7 +52,8 @@ export function App(): JSX.Element {
   const [textMode, setTextMode] = useState(false);
   const [state, dispatch] = useReducer(reducer, initialState);
   // Which arm the house shows. The drawer follows it.
-  const [view, setView] = useState<View>("bare");
+  // A `?view=` deep link sets it on load; the default is unchanged without one.
+  const [view, setView] = useState<View>(() => parseDeepLink(window.location.search).view ?? "bare");
   // The drawer waits for the moment on the house to finish. It opens at once
   // for rooms with no moment, and under reduced motion.
   const [drawerReady, setDrawerReady] = useState(false);
@@ -79,6 +81,38 @@ export function App(): JSX.Element {
     const id = setTimeout(() => setDrawerReady(true), MOMENT_MS);
     return () => clearTimeout(id);
   }, [selectedRoomId, playMoment]);
+
+  // Open the room named by `?room=` once the results are in. No moment plays: a
+  // shared link lands on the resting state. An unknown id is ignored. It runs
+  // once per loaded file; `view` there is still the arm from the link.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the deep link is read once on load
+  useEffect(() => {
+    if (!file) {
+      return;
+    }
+    const ids = sections.flatMap((s) => s.rooms.map((r) => r.id));
+    const id = resolveRoomId(parseDeepLink(window.location.search).room, ids);
+    if (id) {
+      dispatch({ type: "select-room", roomId: id, arm: view, playMoment: false });
+    }
+  }, [file, sections]);
+
+  // Keep the URL in step with the switch and the drawer. replaceState adds no
+  // history entry. The first pass after load is skipped so a link is not rewritten.
+  const urlReady = useRef(false);
+  useEffect(() => {
+    if (!file) {
+      return;
+    }
+    if (!urlReady.current) {
+      urlReady.current = true;
+      return;
+    }
+    const next = buildQuery(window.location.search, view, selectedRoomId);
+    if (next !== window.location.search) {
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+    }
+  }, [file, view, selectedRoomId]);
 
   // When the drawer closes, focus goes back to the window that opened it.
   const openedRoom = useRef<string | null>(null);

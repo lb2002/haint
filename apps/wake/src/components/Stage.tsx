@@ -183,7 +183,8 @@ export function Stage({
   const n = model.numbers;
   const reduced = useReducedMotion();
   const narrow = useNarrow();
-  const [badGone, setBadGone] = useState(false);
+  // A page that loads already on the Haint view starts at rest: no fade to play.
+  const [badGone, setBadGone] = useState(view === "haint");
   const [flash, setFlash] = useState(0);
   const [peek, setPeek] = useState<Room | null>(null);
   const [active, setActive] = useState(true);
