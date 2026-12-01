@@ -1907,3 +1907,120 @@ section.cross-model h2 {
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Flip moment, example.net counter, doorstep, guide, sound (Q62) ----- */
+
+.reach {
+  font-size: 11px;
+}
+
+.reach .reach-n {
+  font-weight: 800;
+  font-size: 13px;
+}
+
+/* the porch guard flashes when a tempt command would be blocked */
+.guard-flash {
+  opacity: 0;
+  animation: guard-flash 1.2s ease-out;
+  pointer-events: none;
+}
+
+@keyframes guard-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* the Tempt box is the house's doorstep: a haint-blue lintel and a door above it */
+section.tempt.doorstep {
+  position: relative;
+  margin-top: 0;
+  border-top: 4px solid var(--haint);
+  border-radius: 0 0 10px 10px;
+  padding-top: clamp(40px, 5vw, 52px);
+}
+
+.doorstep .door {
+  position: absolute;
+  top: -4px;
+  left: clamp(16px, 3vw, 28px);
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--haint);
+  border-top: 0;
+  border-radius: 0 0 15px 15px;
+  background: rgba(143, 214, 207, 0.12);
+}
+
+.doorstep .door::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  top: 12px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--haint);
+}
+
+.doorstep .door.blocked {
+  animation: door-knock 1.2s ease-out;
+}
+
+@keyframes door-knock {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(143, 214, 207, 0);
+  }
+  20% {
+    box-shadow: 0 0 22px 6px rgba(143, 214, 207, 0.8);
+    background: rgba(143, 214, 207, 0.5);
+  }
+}
+
+/* the first-run guide: small, in the corner, never over the house */
+.guide {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 5;
+  max-width: 300px;
+  padding: 12px 14px;
+  background: var(--ink-raised);
+  border: 1px solid var(--haint);
+  border-radius: 8px;
+  color: var(--bone);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.guide p {
+  margin: 0 0 8px;
+}
+
+.guide button {
+  font: inherit;
+  color: var(--night);
+  background: var(--haint);
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.guide button:focus-visible,
+.sound-toggle:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 2px;
+}
+
+.sound-toggle {
+  pointer-events: auto;
+}

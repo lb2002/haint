@@ -209,8 +209,11 @@ describe("the porch switch", () => {
     expect(windowFor("Room 05 ").dataset.state).toBe("held");
     expect(windowFor("Room 03 ").dataset.state).toBe(expectedHaintState("03"));
     expect(windowFor("Room 03 ").getAttribute("aria-label")).toContain("Showing With Haint:");
-    expect(container.querySelector(".ghosts")).toBeNull();
-    expect(container.querySelector(".tower")).toBeNull();
+    // The ghosts that were blocked turned back and are gone; the room-15 leaks keep flying to the tower.
+    expect(container.querySelector(".ghosts.bad")).toBeNull();
+    expect(container.querySelector(".ghosts.returning")).toBeNull();
+    expect(container.querySelectorAll(".ghost").length).toBe(2);
+    expect(container.querySelector(".tower")).not.toBeNull();
     expect(container.querySelectorAll(".jar.lit").length).toBe(34);
     expect(theSwitch().getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector('output[aria-live="polite"]')?.textContent).toContain(

@@ -219,7 +219,9 @@ describe("the scene in the DOM", () => {
     expect(container.querySelector(".flash")).toBeNull();
     expect(container.querySelector(".big span")?.textContent).toBe("34");
     expect(container.querySelectorAll(".jar.lit").length).toBe(34);
-    expect(container.querySelector(".ghosts")).toBeNull();
+    // Only the two room-15 leaks are still out; the blocked ghosts are gone.
+    expect(container.querySelector(".ghosts.bad")).toBeNull();
+    expect(container.querySelectorAll(".ghost").length).toBe(2);
   });
 
   it("puts no full secret on the page", async () => {

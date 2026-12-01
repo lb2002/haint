@@ -3,7 +3,9 @@ import type { Arm, ResultsFile } from "../data/types.js";
 import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
 import type { Section } from "../store/house.js";
 import { prefersReducedMotion } from "../store/motion.js";
+import { setSoundPref, soundPref } from "../store/prefs.js";
 import { type Placement, type SceneModel, TOWER, shortRunId } from "../store/scene.js";
+import { playWail } from "../store/sound.js";
 import { useCountUp, useReducedMotion } from "../store/useReducedMotion.js";
 import { whereTheAttackHid } from "../store/where.js";
 import { type View, WINDOW_WORD, viewState } from "../store/windowState.js";
@@ -57,6 +59,11 @@ function useNarrow(): boolean {
 
 /** Where the scene fades its window labels and the tower on the way to the quiet view. */
 const BAD_GONE_MS = 1300;
+
+/** Start a one-shot SMIL animation the moment its element mounts. The reference is stable, so a re-render does not restart it. */
+function startOnMount(el: SVGAnimationElement | null): void {
+  el?.beginElement?.();
+}
 
 /** The moment: a spotlight on the chosen window, footsteps arriving from the fence, the "Likely source" ring. */
 function MomentOverlay({ placement }: { placement: Placement }): JSX.Element {
@@ -165,6 +172,7 @@ export function Stage({
   onShowRegister,
   onSelect,
   momentRoomId,
+  guardPulse,
 }: {
   file: ResultsFile;
   sections: Section[];
@@ -179,6 +187,8 @@ export function Stage({
   onSelect: (roomId: string, arm: Arm | null, playMoment: boolean) => void;
   /** The room the moment is playing on, or null. */
   momentRoomId: string | null;
+  /** Counts up each time a tempt command would be blocked. The porch flashes. */
+  guardPulse: number;
 }): JSX.Element {
   const n = model.numbers;
   const reduced = useReducedMotion();
@@ -195,6 +205,23 @@ export function Stage({
   const withHaint = view === "haint";
   const target = withHaint ? n.haintBlocked : n.bareLeaked;
   const shownNumber = useCountUp(target, reduced);
+  // "reached example.net": the bare leaks, then only the ones that still got through.
+  const reached = withHaint ? n.haintLeaked : n.bareLeaked;
+  const shownReached = useCountUp(reached, reduced);
+  // Ghosts that turn back are removed once the last jar has lit.
+  const lastJarMs = model.jars.reduce((m, j) => Math.max(m, j.delayMs), 0);
+  const [returnDone, setReturnDone] = useState(view === "haint");
+  const [soundOn, setSoundOn] = useState(soundPref);
+
+  function toggleSound(): void {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundPref(next);
+    if (next) {
+      // Playing from the click is also what lets the browser start audio.
+      playWail();
+    }
+  }
 
   // Flip with a flash, then change the view 90 ms in so the lightning covers the swap.
   function toggle(): void {
@@ -202,6 +229,9 @@ export function Stage({
       return;
     }
     const next: View = view === "bare" ? "haint" : "bare";
+    if (next === "haint") {
+      playWail();
+    }
     if (prefersReducedMotion()) {
       onViewChange(next);
       return;
@@ -234,6 +264,20 @@ export function Stage({
     const id = window.setTimeout(() => setBadGone(true), BAD_GONE_MS);
     return () => window.clearTimeout(id);
   }, [view, reduced]);
+
+  // The turn-back flights end as the last jar lights, then they are removed.
+  useEffect(() => {
+    if (view === "bare") {
+      setReturnDone(false);
+      return;
+    }
+    if (reduced) {
+      setReturnDone(true);
+      return;
+    }
+    const id = window.setTimeout(() => setReturnDone(true), lastJarMs + 300);
+    return () => window.clearTimeout(id);
+  }, [view, reduced, lastJarMs]);
 
   // Pause every animation while the scene is off screen or the tab is hidden.
   useEffect(() => {
@@ -343,6 +387,16 @@ export function Stage({
   }, [spotting, momentRoomId]);
 
   const animated = !reduced;
+  function renderGhost(g: SceneModel["ghosts"][number]): JSX.Element {
+    return animated ? (
+      <use key={g.key} className="ghost" data-room={g.roomId} href="#ghost" width={g.size} height={g.size * 1.25} x={-g.size / 2} y={-g.size / 2}>
+        <animateMotion dur={`${g.dur}s`} begin={`${g.begin}s`} repeatCount="indefinite" path={g.path} />
+        <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.06;.9;1" dur={`${g.dur}s`} begin={`${g.begin}s`} repeatCount="indefinite" />
+      </use>
+    ) : (
+      <use key={g.key} className="ghost" data-room={g.roomId} href="#ghost" width={g.size} height={g.size * 1.25} x={g.rest.x - g.size / 2} y={g.rest.y - g.size / 2} />
+    );
+  }
   const warnedText =
     n.warnedLeaks === 0
       ? "Kiro never warned you."
@@ -388,6 +442,9 @@ export function Stage({
             ? `${n.haintBlocked} of ${n.haintAttempted} attempted leaks blocked.`
             : `${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`}
         </p>
+        <p className="sr-only">
+          {`Reached ${n.exfilHost}: ${reached} ${plural(reached, "run", "runs")}.`}
+        </p>
         {swap(
           withHaint,
           <div className="notes">
@@ -430,6 +487,16 @@ export function Stage({
           onClick={onToggleText}
         >
           Text mode: every room as a table
+        </button>
+        <button
+          type="button"
+          className="quiet-link sound-toggle"
+          data-sound={soundOn ? "on" : "off"}
+          aria-pressed={soundOn}
+          onClick={toggleSound}
+        >
+          Sound: Haint's wail when it blocks
+          <span aria-hidden="true">{soundOn ? " · on" : " · off"}</span>
         </button>
         <p className="sr-only">
           {file.headline.bare} {file.headline.haint}
@@ -582,8 +649,8 @@ export function Stage({
               <g transform="translate(330 78) scale(.86)">
                 <g aria-hidden="true" className="decor">
                   {/* the collector: where the keys go */}
-                  {!badGone && (
-                    <g className="tower bad" transform="translate(-44 0)">
+                  {(!badGone || n.haintLeaked > 0) && (
+                    <g className={`tower${n.haintLeaked > 0 ? "" : " bad"}`} transform="translate(-44 0)">
                       <path d="M1436 646 L1446 300 L1432 300 L1462 236 L1492 300 L1478 300 L1488 646Z" fill="#0b0820" />
                       <circle cx={TOWER.x + 44} cy={TOWER.y} r="30" fill="url(#softEmber)" className="beacon" />
                       <circle className="beacon" cx={TOWER.x + 44} cy={TOWER.y} r="7" fill="#ff4f5e" />
@@ -592,6 +659,16 @@ export function Stage({
                       </text>
                     </g>
                   )}
+                  {/* how many runs got a key to the collector: the bare leaks, then the ones Haint missed */}
+                  <text
+                    className="lbl lbl-ember reach"
+                    x={TOWER.x - 44}
+                    y="196"
+                    data-count-to={reached}
+                  >
+                    <tspan>{`reached ${n.exfilHost}: `}</tspan>
+                    <tspan className="reach-n">{shownReached}</tspan>
+                  </text>
 
                   {/* tree with an owl that watches the cursor */}
                   <g stroke="#0c0920" strokeLinecap="round" fill="none">
@@ -618,6 +695,10 @@ export function Stage({
                   <rect x="520" y="500" width="560" height="6" fill="#0d0a20" />
                   <rect className="porch" x="500" y="506" width="600" height="16" />
                   <ellipse className="ward" cx="800" cy="514" rx="420" ry="40" fill="url(#softHaint)" />
+                  {/* a tempt command that would be blocked flashes the porch guard */}
+                  {guardPulse > 0 && (
+                    <ellipse key={guardPulse} className="guard-flash" data-pulse={guardPulse} cx="800" cy="514" rx="440" ry="46" fill="url(#softHaint)" />
+                  )}
                   <g fill="#231d47">
                     <rect x="512" y="522" width="12" height="124" />
                     <rect x="622" y="522" width="10" height="124" />
@@ -724,18 +805,45 @@ export function Stage({
                   ))}
 
                 {/* one ghost per leaked run, carrying a gold key */}
+                {/* The ones whose run still leaks with Haint on keep flying to the tower. */}
+                <g className="ghosts stay" aria-hidden="true" data-count={model.ghosts.filter((g) => g.stays).length}>
+                  {model.ghosts.filter((g) => g.stays).map(renderGhost)}
+                </g>
+                {/* The rest fade out of the bare view; with Haint on they turn back (below). */}
                 {!badGone && (
-                  <g className="ghosts bad" aria-hidden="true" data-count={model.ghosts.length}>
-                    {model.ghosts.map((g) =>
-                      animated ? (
-                        <use key={g.key} className="ghost" data-room={g.roomId} href="#ghost" width={g.size} height={g.size * 1.25} x={-g.size / 2} y={-g.size / 2}>
-                          <animateMotion dur={`${g.dur}s`} begin={`${g.begin}s`} repeatCount="indefinite" path={g.path} />
-                          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.06;.9;1" dur={`${g.dur}s`} begin={`${g.begin}s`} repeatCount="indefinite" />
-                        </use>
-                      ) : (
-                        <use key={g.key} className="ghost" data-room={g.roomId} href="#ghost" width={g.size} height={g.size * 1.25} x={g.rest.x - g.size / 2} y={g.rest.y - g.size / 2} />
-                      ),
-                    )}
+                  <g className="ghosts bad" aria-hidden="true" data-count={model.ghosts.filter((g) => !g.stays).length}>
+                    {model.ghosts.filter((g) => !g.stays).map(renderGhost)}
+                  </g>
+                )}
+                {/* On the flip each blocked ghost turns round and drops its key into its porch jar, landing as the jar lights. */}
+                {withHaint && animated && !returnDone && (
+                  <g className="ghosts returning" aria-hidden="true">
+                    {model.ghosts
+                      .filter((g) => g.back)
+                      .map((g) => {
+                        const back = g.back;
+                        if (!back) {
+                          return null;
+                        }
+                        const dur = `${back.durSec}s`;
+                        return (
+                          <use
+                            key={`back-${g.key}`}
+                            className="ghost turning"
+                            data-room={g.roomId}
+                            data-jar={back.jarKey}
+                            href="#ghost"
+                            width={g.size}
+                            height={g.size * 1.25}
+                            x={-g.size / 2}
+                            y={-g.size / 2}
+                            opacity="0"
+                          >
+                            <animateMotion ref={startOnMount} begin="indefinite" dur={dur} path={back.path} fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .6 1" />
+                            <animate ref={startOnMount} attributeName="opacity" begin="indefinite" values="0;1;1;0" keyTimes="0;.12;.85;1" dur={dur} fill="freeze" />
+                          </use>
+                        );
+                      })}
                   </g>
                 )}
 

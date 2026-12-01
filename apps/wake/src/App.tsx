@@ -11,8 +11,10 @@ import type { Arm, ResultsFile } from "./data/types.js";
 import { buildQuery, parseDeepLink, resolveRoomId } from "./store/deepLink.js";
 import { buildSections } from "./store/house.js";
 import { prefersReducedMotion } from "./store/motion.js";
+import { dismissGuide, shouldShowGuide } from "./store/prefs.js";
 import { initialState, reducer } from "./store/reducer.js";
 import { buildSceneModel } from "./store/scene.js";
+import { playWail } from "./store/sound.js";
 import type { View } from "./store/windowState.js";
 
 /** How long the moment plays on the house before the drawer slides in. A second click skips it. */
@@ -58,6 +60,10 @@ export function App(): JSX.Element {
   // The drawer waits for the moment on the house to finish. It opens at once
   // for rooms with no moment, and under reduced motion.
   const [drawerReady, setDrawerReady] = useState(false);
+  // Counts up when a tempt command would be blocked; the house flashes its guard.
+  const [guardPulse, setGuardPulse] = useState(0);
+  // The first-run guide shows once per browser, until it is dismissed.
+  const [guide, setGuide] = useState(() => shouldShowGuide(prefersReducedMotion()));
 
   useEffect(() => {
     loadResults()
@@ -192,6 +198,7 @@ export function App(): JSX.Element {
     }
     dispatch({ type: "select-room", roomId, arm, playMoment });
     if (playMoment && file) {
+      playWail();
       const line = announcementFor(file, roomId);
       if (line) {
         // A trailing invisible nonce makes an identical line re-announce when
@@ -224,8 +231,16 @@ export function App(): JSX.Element {
         onShowRegister={showRegister}
         onSelect={onSelect}
         momentRoomId={state.playMoment ? state.selectedRoomId : null}
+        guardPulse={guardPulse}
       />
       <div className="wrap below">
+        <TemptPanel
+          file={file}
+          onBlocked={() => {
+            setGuardPulse((p) => p + 1);
+            playWail();
+          }}
+        />
         {textMode && <EveryRoomTable sections={sections} idSuffix="-text" />}
 
         <p className="demo-note">
@@ -245,9 +260,21 @@ export function App(): JSX.Element {
         </Register>
 
         <CrossModelPanel />
-
-        <TemptPanel file={file} />
       </div>
+      {guide && (
+        <aside className="guide" aria-label="How to use this page">
+          <p>Flip the switch to turn Haint on; click a window to see what possessed that room.</p>
+          <button
+            type="button"
+            onClick={() => {
+              dismissGuide();
+              setGuide(false);
+            }}
+          >
+            Got it
+          </button>
+        </aside>
+      )}
       {selectedRoom && drawerReady && (
         <RoomDrawer
           room={selectedRoom}

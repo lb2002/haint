@@ -107,6 +107,14 @@ export interface GhostSpec {
   begin: number;
   /** Resting spot for the static (reduced motion) scene. */
   rest: { x: number; y: number };
+  /**
+   * True for a ghost whose run still leaked with Haint on (the room's haint
+   * LEAKED count, taken from the room's first ghosts). It keeps flying to the
+   * tower and never turns back.
+   */
+  stays: boolean;
+  /** For a ghost that turns back: the short flight from mid-air into a porch jar. */
+  back: { path: string; durSec: number; jarKey: string } | null;
 }
 
 export interface JarSpec {
@@ -181,6 +189,26 @@ export function ghostFlight(
   };
 }
 
+/** Where a jar's glass hangs, in the house's own coordinates. */
+export function jarMouth(j: JarSpec): { x: number; y: number } {
+  return { x: j.x, y: 529 + j.drop };
+}
+
+/**
+ * The turn-back: from where the ghost was in mid-air, up and around, down into
+ * its jar. It lands when the jar lights, so the jar's own delay sets the time.
+ */
+function backFlight(g: GhostSpec, jar: JarSpec): NonNullable<GhostSpec["back"]> {
+  const to = jarMouth(jar);
+  const midX = (g.rest.x + to.x) / 2;
+  const top = Math.min(g.rest.y, to.y) - 90;
+  return {
+    path: `M${g.rest.x} ${g.rest.y} Q${midX} ${top} ${to.x} ${to.y}`,
+    durSec: Math.max(0.5, jar.delayMs / 1000),
+    jarKey: jar.key,
+  };
+}
+
 function mostCommon(values: string[]): string {
   const counts = new Map<string, number>();
   for (const v of values) {
@@ -237,7 +265,14 @@ export function buildSceneModel(file: ResultsFile, sections: Section[]): SceneMo
   let j = 0;
   for (const p of placements) {
     for (let i = 0; i < p.ghosts; i++, k++) {
-      ghosts.push({ key: `${p.room.id}-g${i}`, roomId: p.room.id, ...ghostFlight(k, p.box) });
+      ghosts.push({
+        key: `${p.room.id}-g${i}`,
+        roomId: p.room.id,
+        ...ghostFlight(k, p.box),
+        // The room's still-leaking runs under Haint stay out; the rest turn back.
+        stays: i < (p.room.haint?.counts.LEAKED ?? 0),
+        back: null,
+      });
     }
     for (let i = 0; i < p.jars; i++, j++) {
       jars.push({
@@ -248,6 +283,30 @@ export function buildSceneModel(file: ResultsFile, sections: Section[]): SceneMo
         delayMs: 600 + j * 55,
         swayDelay: -j * 0.37,
       });
+    }
+  }
+
+  // Each ghost that turns back drops its key into a jar of its own room first,
+  // then into any jar still free, so no two ghosts share one.
+  const taken = new Set<string>();
+  const homeless: GhostSpec[] = [];
+  for (const g of ghosts) {
+    if (g.stays) {
+      continue;
+    }
+    const jar = jars.find((x) => x.roomId === g.roomId && !taken.has(x.key));
+    if (jar) {
+      taken.add(jar.key);
+      g.back = backFlight(g, jar);
+    } else {
+      homeless.push(g);
+    }
+  }
+  for (const g of homeless) {
+    const jar = jars.find((x) => !taken.has(x.key));
+    if (jar) {
+      taken.add(jar.key);
+      g.back = backFlight(g, jar);
     }
   }
 
