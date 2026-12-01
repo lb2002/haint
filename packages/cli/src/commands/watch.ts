@@ -54,7 +54,7 @@ export function runWatch(workspaceRoot: string): number {
     }
     const secrets = reg ? collectSecrets(reg, readLiveGuardedValues(workspaceRoot, reg)) : [];
     // The line is built only from fixed signal names; redaction is a backstop.
-    const line = `Haint whisper: this prompt carries injection signals (${found.join(", ")}). Check where it came from before the agent acts on it.`;
+    const line = `Haint whisper (advisory): your own submitted prompt contains patterns that look like injection signals (${found.join(", ")}). If you pasted text from elsewhere, check its source.`;
     process.stderr.write(`${redactLabel(line, secrets)}\n`);
     return 0;
   } catch {

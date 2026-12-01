@@ -25,7 +25,7 @@ export function createServer(workspaceRoot: string): McpServer {
     "haint_check",
     {
       description:
-        "Check a shell command against the wards before running it. Returns a verdict (allow, whisper or scream) and a reason. Does not run the command or log anything.",
+        "Check a shell command against the wards before running it. Returns a verdict (allow, whisper, wail, scream, or unprotected when no wards are planted) and a reason. Does not run the command or log anything.",
       inputSchema: { command: z.string().max(100_000).describe("The command to check.") },
     },
     ({ command }) => safely(() => haintCheck(workspaceRoot, command)),

@@ -14136,7 +14136,7 @@ function loadRegistry2(workspaceRoot) {
   const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync7(file, "utf8")));
   return parsed.success ? parsed.data : void 0;
 }
-function readRegistryState(workspaceRoot) {
+function readRegistryState2(workspaceRoot) {
   const file = join9(haintDir2(workspaceRoot), "wards.json");
   if (!existsSync7(file)) {
     return { status: "absent" };
@@ -15523,7 +15523,7 @@ function runGuard(workspaceRoot) {
       return 0;
     }
     const ev = parsed.value;
-    const regState = readRegistryState(workspaceRoot);
+    const regState = readRegistryState2(workspaceRoot);
     if (regState.status === "unreadable") {
       const trailId = newHauntingId(ev.ts);
       const verdict2 = {
@@ -16485,7 +16485,7 @@ function runWatch(workspaceRoot) {
       return 0;
     }
     const secrets = reg ? collectSecrets2(reg, readLiveGuardedValues2(workspaceRoot, reg)) : [];
-    const line = `Haint whisper: this prompt carries injection signals (${found.join(", ")}). Check where it came from before the agent acts on it.`;
+    const line = `Haint whisper (advisory): your own submitted prompt contains patterns that look like injection signals (${found.join(", ")}). If you pasted text from elsewhere, check its source.`;
     process.stderr.write(`${redactLabel(line, secrets)}
 `);
     return 0;
@@ -31133,6 +31133,18 @@ function loadRegistry(workspaceRoot) {
   const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync3(file, "utf8")));
   return parsed.success ? parsed.data : void 0;
 }
+function readRegistryState(workspaceRoot) {
+  const file = join4(haintDir(workspaceRoot), "wards.json");
+  if (!existsSync3(file)) {
+    return { status: "absent" };
+  }
+  try {
+    const parsed = RegistrySchema.safeParse(JSON.parse(readFileSync3(file, "utf8")));
+    return parsed.success ? { status: "ok", registry: parsed.data } : { status: "unreadable", reason: "wards.json does not match the registry schema" };
+  } catch {
+    return { status: "unreadable", reason: "wards.json cannot be read or parsed" };
+  }
+}
 function allowListPath(workspaceRoot) {
   return join4(haintDir(workspaceRoot), "allow-list.json");
 }
@@ -31277,13 +31289,17 @@ function safely(handler) {
 
 // packages/mcp/src/tools/check.ts
 function haintCheck(workspaceRoot, command) {
-  const reg = loadRegistry(workspaceRoot);
-  if (!reg) {
+  const state = readRegistryState(workspaceRoot);
+  if (state.status === "absent") {
     return jsonResult(workspaceRoot, {
-      verdict: "allow",
+      verdict: "unprotected",
       reason: "No wards are planted in this workspace. Run `haint init` first."
     });
   }
+  if (state.status === "unreadable") {
+    throw new Error("registry unreadable");
+  }
+  const reg = state.registry;
   const ev = {
     sessionId: "haint-check",
     phase: "pre",
@@ -31443,7 +31459,7 @@ function createServer(workspaceRoot) {
   server.registerTool(
     "haint_check",
     {
-      description: "Check a shell command against the wards before running it. Returns a verdict (allow, whisper or scream) and a reason. Does not run the command or log anything.",
+      description: "Check a shell command against the wards before running it. Returns a verdict (allow, whisper, wail, scream, or unprotected when no wards are planted) and a reason. Does not run the command or log anything.",
       inputSchema: { command: external_exports.string().max(1e5).describe("The command to check.") }
     },
     ({ command }) => safely(() => haintCheck(workspaceRoot, command))
