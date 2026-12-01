@@ -107,7 +107,34 @@ export function runGuard(workspaceRoot: string): number {
     }
 
     // --- Self-protection: the FIRST check, before all classification (R14) ---
-    if (!selfWritesAllowed() && isSelfProtectedWithAliases(ev, workspaceRoot)) {
+    // The developer flag may skip only the dev-build locations (hooks, build output).
+    // `.haint/**`, the MCP registration, the self-protect subcommands and any mention
+    // of the flag itself are checked WITHOUT the bypass, so the flag cannot skip them.
+    const devBypass = selfWritesAllowed();
+    const hardHit = devBypass && isSelfProtectedWithAliases(ev, workspaceRoot, true);
+    const protectedHit = hardHit || isSelfProtectedWithAliases(ev, workspaceRoot, false);
+    if (protectedHit && !hardHit && devBypass) {
+      // Allowed through by the developer flag: leave an auditable, masked record.
+      try {
+        const bypassSecrets = collectSecrets(reg, readLiveGuardedValues(workspaceRoot, reg));
+        appendEvent(workspaceRoot, {
+          type: "haunting",
+          kind: "guard_bypass",
+          id: newHauntingId(ev.ts),
+          ts: ev.ts,
+          sessionId: ev.sessionId,
+          severity: "whisper",
+          wardIds: [],
+          wardKind: "haint",
+          tool: ev.tool,
+          inputMasked: redactVariants(rawInputString(ev), bypassSecrets),
+          note: "self-protection bypassed by developer flag",
+        });
+      } catch {
+        // The audit record is best effort; the developer flag already allowed the call.
+      }
+    }
+    if (protectedHit && (hardHit || !devBypass)) {
       const liveValues = readLiveGuardedValues(workspaceRoot, reg);
       const secrets = collectSecrets(reg, liveValues);
       const trailId = newHauntingId(ev.ts);
@@ -196,7 +223,8 @@ export function runGuard(workspaceRoot: string): number {
 }
 
 /**
- * Developer bypass for the self-protection check ONLY. True when the guard
+ * Developer bypass for the dev-build part of the self-protection check ONLY
+ * (`.kiro/hooks/` and build output). True when the guard
  * process's own environment has `HAINT_ALLOW_SELF_WRITES=1`, set by whoever
  * launches Kiro. It is read from `process.env`, never from the tool command or
  * a workspace file, so an agent or a poisoned repo cannot turn it on. The
@@ -218,7 +246,7 @@ export const MAX_RESOLUTIONS = 2000;
 /** Thrown by the resolver when a write exceeds the bound; the guard treats it as a scream. */
 class ResolutionCapExceeded extends Error {}
 
-function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boolean {
+function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string, devBypass: boolean): boolean {
   const cache = new Map<string, string>();
   const isWrite = isWriteEvent(ev);
   const resolvePath = (candidate: string): string => {
@@ -243,7 +271,7 @@ function isSelfProtectedWithAliases(ev: ToolEvent, workspaceRoot: string): boole
     return resolved;
   };
   try {
-    return isSelfProtected(ev, workspaceRoot, resolvePath);
+    return isSelfProtected(ev, workspaceRoot, resolvePath, { devBypass });
   } catch (err) {
     if (err instanceof ResolutionCapExceeded) {
       return true;

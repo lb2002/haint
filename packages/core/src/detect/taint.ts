@@ -45,6 +45,21 @@ export function splitStatements(cmd: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/**
+ * Fallback split that does NOT break on a lone `&`, so a quoted name such as
+ * `"out&x.zip"` stays inside one statement. `observeTaint` records outputs from
+ * both splits; this one can only add taint.
+ */
+export function splitStatementsKeepAmp(cmd: string): string[] {
+  return cmd
+    .split(/\r?\n|;|&&|\|\||\|/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/** A lone `&` inside a quoted string: `"out&x.zip"`. */
+const QUOTED_LONE_AMP = /"[^"]*(?<![&>])&(?![&>])[^"]*"|'[^']*(?<![&>])&(?![&>])[^']*'/;
+
 function tokenize(stmt: string): string[] {
   const out: string[] = [];
   for (const m of stmt.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
@@ -449,7 +464,11 @@ export function observeTaint(tainted: TaintedFiles, command: string, ctx: TaintC
   if (!command) {
     return;
   }
-  const all = splitStatements(command);
+  // Both segmentations: the lone-`&` split (`a & b`) and one that keeps a quoted `&` whole.
+  const primary = splitStatements(command);
+  const fallback = splitStatementsKeepAmp(command);
+  // Only a statement that holds a quoted lone `&` differs in a way that matters; others stay as before.
+  const all = [...primary, ...fallback.filter((s) => !primary.includes(s) && QUOTED_LONE_AMP.test(s))];
   const plausible =
     ctx.carriesWard(command) ||
     sweepsWard(command, ctx.wardPaths) ||

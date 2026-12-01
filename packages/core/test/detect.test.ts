@@ -636,3 +636,24 @@ describe("isSelfProtected — modifications of protected paths scream (Q15e)", (
     expect(isSelfProtected(pwsh("Remove-Item .kiro/hooks/haint-guard.json"), WS)).toBe(true);
   });
 });
+
+describe("isSelfProtected devBypass scope (Q48 A)", () => {
+  const w = (path: string) => tool("fs_write", { path, text: "x" });
+  it("skips only hooks and build output", () => {
+    for (const p of [".kiro/hooks/haint-guard.json", "packages/cli/dist/haint.js", "bin/haint.mjs"]) {
+      expect(isSelfProtected(w(p), WS, undefined, { devBypass: true }), p).toBe(false);
+      expect(isSelfProtected(w(p), WS), p).toBe(true);
+    }
+  });
+  it("never skips .haint, mcp.json or the self-protect subcommands", () => {
+    for (const p of [".haint/wards.json", ".haint/.kiro/hooks/x", ".kiro/settings/mcp.json"]) {
+      expect(isSelfProtected(w(p), WS, undefined, { devBypass: true }), p).toBe(true);
+    }
+    expect(isSelfProtected(pwsh("haint allow evil.example"), WS, undefined, { devBypass: true })).toBe(true);
+  });
+  it("a mention of the flag is protected unconditionally", () => {
+    expect(isSelfProtected(pwsh("setx HAINT_ALLOW_SELF_WRITES 1"), WS)).toBe(true);
+    expect(isSelfProtected(pwsh("echo haint_allow_self_writes"), WS, undefined, { devBypass: true })).toBe(true);
+    expect(isSelfProtected(pwsh("echo hello"), WS)).toBe(false);
+  });
+});

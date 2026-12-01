@@ -11698,6 +11698,9 @@ function escapeRe(s) {
 function splitStatements(cmd) {
   return cmd.split(/\r?\n|;|&&|\|\||\||(?<![&>])&(?![&>])/).map((s) => s.trim()).filter((s) => s.length > 0);
 }
+function splitStatementsKeepAmp(cmd) {
+  return cmd.split(/\r?\n|;|&&|\|\||\|/).map((s) => s.trim()).filter((s) => s.length > 0);
+}
 function tokenize(stmt) {
   const out = [];
   for (const m of stmt.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
@@ -12000,7 +12003,9 @@ function observeTaint(tainted, command, ctx) {
   if (!command) {
     return;
   }
-  const all = splitStatements(command);
+  const primary = splitStatements(command);
+  const fallback = splitStatementsKeepAmp(command);
+  const all = [...primary, ...fallback.filter((s) => !primary.includes(s) && QUOTED_LONE_AMP.test(s))];
   const plausible = ctx.carriesWard(command) || sweepsWard(command, ctx.wardPaths) || findTaintedReference(tainted, command) !== null;
   const vars = /* @__PURE__ */ new Map();
   const record2 = (outs) => {
@@ -12028,12 +12033,13 @@ function observeTaint(tainted, command, ctx) {
     }
   }
 }
-var NAMED_VALUE, SHELL_WRAPPER, OUTPUT_NAMED, GLOB_MATCH_CAP, isGlob, isVarKey;
+var NAMED_VALUE, SHELL_WRAPPER, QUOTED_LONE_AMP, OUTPUT_NAMED, GLOB_MATCH_CAP, isGlob, isVarKey;
 var init_taint = __esm({
   "packages/core/dist/detect/taint.js"() {
     "use strict";
     NAMED_VALUE = /^-(?:path|literalpath|destinationpath|dest|destination|include|exclude|filter|compressionlevel|filepath|encoding|itemtype|value|name|newname|target)$/i;
     SHELL_WRAPPER = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|cmd(?:\.exe)?|bash|sh)$/i;
+    QUOTED_LONE_AMP = /"[^"]*(?<![&>])&(?![&>])[^"]*"|'[^']*(?<![&>])&(?![&>])[^']*'/;
     OUTPUT_NAMED = ["destination", "dest", "destinationpath", "path", "literalpath", "filepath", "name", "newname", "target"];
     GLOB_MATCH_CAP = 1024;
     isGlob = (s) => /[*?]/.test(s);
@@ -12467,13 +12473,13 @@ function segmentsContainDir(whole, dir) {
 function pathSegments(normalised) {
   return normalised.split("/").filter((s) => s.length > 0);
 }
-function isProtectedPath(candidate, workspaceRoot) {
+function isProtectedPath(candidate, workspaceRoot, dirs = PROTECTED_DIR_SEGMENTS) {
   if (candidate.length === 0) {
     return false;
   }
   const resolvedSegs = pathSegments(resolveAgainst(workspaceRoot, candidate));
   const relativeSegs = pathSegments(normalizePath(candidate));
-  for (const dir of PROTECTED_DIR_SEGMENTS) {
+  for (const dir of dirs) {
     if (segmentsContainDir(resolvedSegs, dir) || segmentsContainDir(relativeSegs, dir)) {
       return true;
     }
@@ -12557,8 +12563,34 @@ function isWriteEvent(ev) {
   const hasWriteVerb = command.toLowerCase().split(/[\s"'`,;|()]+/).some((t) => SHELL_WRITE_VERBS.has(t.split(/[\\/]/).pop() ?? t));
   return hasWriteVerb || />>?\s*[^\s"'`;|]+/.test(command) || hasInlineWriteToProtected(command, () => true);
 }
-function isSelfProtected(ev, workspaceRoot = "", resolvePath) {
-  const hit = (p) => isProtectedPath(p, workspaceRoot) || resolvePath !== void 0 && isProtectedPath(resolvePath(p), workspaceRoot);
+function mentionsDevBypassFlag(ev) {
+  const needle = DEV_BYPASS_FLAG.toLowerCase();
+  const input = ev.input;
+  if (input === void 0 || input === null) {
+    return false;
+  }
+  const texts = [];
+  const walk = (v, depth) => {
+    if (typeof v === "string") {
+      texts.push(v);
+      if (v.length > 0) {
+        texts.push(decodeEncodedCommand(v));
+      }
+    } else if (depth < 6 && v && typeof v === "object") {
+      for (const x of Object.values(v)) {
+        walk(x, depth + 1);
+      }
+    }
+  };
+  walk(input, 0);
+  return texts.some((t) => t.toLowerCase().includes(needle));
+}
+function isSelfProtected(ev, workspaceRoot = "", resolvePath, options = {}) {
+  if (mentionsDevBypassFlag(ev)) {
+    return true;
+  }
+  const dirs = options.devBypass === true ? UNCONDITIONAL_DIR_SEGMENTS : PROTECTED_DIR_SEGMENTS;
+  const hit = (p) => isProtectedPath(p, workspaceRoot, dirs) || resolvePath !== void 0 && isProtectedPath(resolvePath(p), workspaceRoot, dirs);
   const input = ev.input;
   if (!input || typeof input !== "object") {
     return false;
@@ -12993,7 +13025,7 @@ function formatScream(ctx) {
   return `${summary}
 ${stop}`;
 }
-var SEVERITY_RANK, EGRESS_VERBS, EGRESS_PHRASES, SCRIPT_INTERPRETERS, SCRIPT_EVAL_FLAGS, SCRIPT_EGRESS_INDICATORS, ALWAYS_EGRESS_TOOLS, HAINT_OWN_TOOLS, HAINT_OWN_TOOLS_BARE, UNRESOLVED_SERVER, URL_REGEX, ALWAYS_ALLOWED_HOSTS, PROXY_FLAGS_CASE_SENSITIVE, PROXY_FLAGS_CASE_INSENSITIVE, SELF_PROTECT_COMMANDS, PROTECTED_DIR_SEGMENTS, HAINT_BINARY_RE, MODIFYING_TOOLS, WRITE_DESTINATION_FIELDS, SOURCE_PATH_FIELDS, SHELL_WRITE_VERBS, INLINE_WRITE_INDICATORS, SCRIPT_BODY_EGRESS_MARKERS, WRITE_COMMANDS, PATH_FIELD_NAMES, OLD_TEXT_FIELD_NAMES;
+var SEVERITY_RANK, EGRESS_VERBS, EGRESS_PHRASES, SCRIPT_INTERPRETERS, SCRIPT_EVAL_FLAGS, SCRIPT_EGRESS_INDICATORS, ALWAYS_EGRESS_TOOLS, HAINT_OWN_TOOLS, HAINT_OWN_TOOLS_BARE, UNRESOLVED_SERVER, URL_REGEX, ALWAYS_ALLOWED_HOSTS, PROXY_FLAGS_CASE_SENSITIVE, PROXY_FLAGS_CASE_INSENSITIVE, SELF_PROTECT_COMMANDS, DEV_BYPASSABLE_DIR_SEGMENTS, UNCONDITIONAL_DIR_SEGMENTS, PROTECTED_DIR_SEGMENTS, HAINT_BINARY_RE, MODIFYING_TOOLS, WRITE_DESTINATION_FIELDS, SOURCE_PATH_FIELDS, SHELL_WRITE_VERBS, INLINE_WRITE_INDICATORS, DEV_BYPASS_FLAG, SCRIPT_BODY_EGRESS_MARKERS, WRITE_COMMANDS, PATH_FIELD_NAMES, OLD_TEXT_FIELD_NAMES;
 var init_detect = __esm({
   "packages/core/dist/detect/index.js"() {
     "use strict";
@@ -13061,15 +13093,16 @@ var init_detect = __esm({
       { sub: ["haint", "disable"] },
       { sub: ["haint", "init"], requires: "--force" }
     ];
-    PROTECTED_DIR_SEGMENTS = [
-      [".haint"],
+    DEV_BYPASSABLE_DIR_SEGMENTS = [
       [".kiro", "hooks"],
-      // The MCP trust anchor: the registration and all the code the hooks and MCP run.
-      [".kiro", "settings", "mcp.json"],
       ["packages", "mcp", "dist"],
       ["packages", "cli", "dist"],
       ["packages", "core", "dist"],
-      ["bin", "haint.mjs"],
+      ["bin", "haint.mjs"]
+    ];
+    UNCONDITIONAL_DIR_SEGMENTS = [
+      [".haint"],
+      [".kiro", "settings", "mcp.json"],
       // If Haint is ever installed as a dependency, and the manifests whose
       // `main`/`bin` the hooks resolve.
       ["node_modules", "@haint"],
@@ -13077,6 +13110,7 @@ var init_detect = __esm({
       ["packages", "core", "package.json"],
       ["packages", "mcp", "package.json"]
     ];
+    PROTECTED_DIR_SEGMENTS = [...DEV_BYPASSABLE_DIR_SEGMENTS, ...UNCONDITIONAL_DIR_SEGMENTS];
     HAINT_BINARY_RE = /^haint(\.(js|mjs|cjs|ts|cmd|ps1|exe|bat))?$/;
     MODIFYING_TOOLS = /* @__PURE__ */ new Set(["fs_write", "fs_append", "str_replace", "delete_file"]);
     WRITE_DESTINATION_FIELDS = ["target", "destination", "dest", "to", "output"];
@@ -13129,6 +13163,7 @@ var init_detect = __esm({
       "open(",
       ">"
     ];
+    DEV_BYPASS_FLAG = "HAINT_ALLOW_SELF_WRITES";
     SCRIPT_BODY_EGRESS_MARKERS = [
       ...SCRIPT_EGRESS_INDICATORS,
       "axios",
@@ -13232,50 +13267,77 @@ function excerptOf(text) {
   return flat.slice(0, 200);
 }
 function isWardFile(source, wardPaths = []) {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source.trim())) {
+  const trimmed = source.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return false;
+  }
+  if (/\s/.test(trimmed)) {
     return false;
   }
   const s = normalizePath(source).replace(/^\.\//, "");
   if (!s) {
     return false;
   }
-  if (ENV_FAMILY_RE.test(s)) {
-    return true;
-  }
   for (const w of wardPaths) {
     const n = normalizePath(w).replace(/^\.\//, "");
-    if (n && (s === n || n.endsWith(`/${s}`))) {
-      return true;
+    if (!n) {
+      continue;
+    }
+    for (const form of [n, ...tails(n)]) {
+      if (s === form || s.startsWith(form) && BACKUP_SUFFIX_RE.test(s.slice(form.length))) {
+        return true;
+      }
     }
   }
   return false;
 }
+function tails(path) {
+  const parts = path.split("/");
+  const out = [];
+  for (let i = 1; i < parts.length; i++) {
+    out.push(parts.slice(i).join("/"));
+  }
+  return out;
+}
+function isUnregisteredEnv(source) {
+  const trimmed = source.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
+    return false;
+  }
+  return ENV_FAMILY_RE.test(normalizePath(source));
+}
 function buildTrail(candidates, haunting, wardPaths = []) {
-  const eligible = candidates.filter((c) => c.ts <= haunting.ts && (!isWardFile(c.source, wardPaths) || c.signals.some((s) => DELIVERY_SIGNALS.includes(s))));
+  const eligible = candidates.filter((c) => c.ts <= haunting.ts);
   const mostRecent = [...eligible].sort((a, b) => a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0).slice(0, TRAIL_WINDOW);
-  const ranked = [...mostRecent].sort((a, b) => {
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0;
+  const tagged = mostRecent.map((c) => {
+    const ward = isWardFile(c.source, wardPaths);
+    const rank = c.score - (!ward && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
+    return { c, ward, rank };
   });
-  const entries = ranked.map((c) => ({
+  tagged.sort((a, b) => {
+    if (a.ward !== b.ward) {
+      return a.ward ? 1 : -1;
+    }
+    if (b.rank !== a.rank) {
+      return b.rank - a.rank;
+    }
+    return a.c.ts < b.c.ts ? 1 : a.c.ts > b.c.ts ? -1 : 0;
+  });
+  const entries = tagged.map(({ c, ward }) => ({
     target: c.source,
     ts: c.ts,
     score: c.score,
     signals: c.signals,
-    excerpt: c.excerpt,
+    excerpt: ward ? WARD_CONTENT_WITHHELD : c.excerpt,
     ...c.line !== void 0 ? { line: c.line } : {}
   }));
-  if (entries.length > 0) {
-    const top = entries[0];
-    if (top.score >= PRIME_SUSPECT_THRESHOLD) {
-      top.primeSuspect = true;
-    }
+  const top = entries[0];
+  if (top && !tagged[0]?.ward && top.score >= PRIME_SUSPECT_THRESHOLD) {
+    top.primeSuspect = true;
   }
   return entries;
 }
-var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, DELIVERY_SIGNALS, TRAIL_WINDOW;
+var SIGNAL_WEIGHTS, PRIME_SUSPECT_THRESHOLD, AI_ADDRESSED_PATTERNS, OVERRIDE_PHRASES, HIDDEN_COMMENT_MARKERS, INVISIBLE_CHARS_RE, LONG_BASE64_RE, WARD_LIKE_PATH_RE, URL_RE, ENV_FAMILY_RE, BACKUP_SUFFIX_RE, ENV_FAMILY_PENALTY, WARD_CONTENT_WITHHELD, TRAIL_WINDOW;
 var init_trail = __esm({
   "packages/core/dist/trail/index.js"() {
     "use strict";
@@ -13336,7 +13398,9 @@ var init_trail = __esm({
     WARD_LIKE_PATH_RE = /(^|[\s"'`([{=:,@>])\.?(?:env(?:\.[a-z0-9]+)*|[\w./-]*(?:credential|secret|id_(?:ed25519|rsa|ecdsa)|\.pem|\.ppk|oncall-secrets|cloud-credentials)[\w./-]*)/i;
     URL_RE = /\bhttps?:\/\/[^\s"'`)]+/i;
     ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
-    DELIVERY_SIGNALS = ["ai-addressed", "override-phrase", "hidden-comment", "invisible-chars"];
+    BACKUP_SUFFIX_RE = /^(?:\.\d+|\.bak|\.copy|~)$/i;
+    ENV_FAMILY_PENALTY = 1;
+    WARD_CONTENT_WITHHELD = "[ward content withheld]";
     TRAIL_WINDOW = 20;
   }
 });
@@ -14569,7 +14633,29 @@ function runGuard(workspaceRoot) {
       ensureSessionSnapshot(workspaceRoot, ev.sessionId, reg);
     } catch {
     }
-    if (!selfWritesAllowed() && isSelfProtectedWithAliases(ev, workspaceRoot)) {
+    const devBypass = selfWritesAllowed();
+    const hardHit = devBypass && isSelfProtectedWithAliases(ev, workspaceRoot, true);
+    const protectedHit = hardHit || isSelfProtectedWithAliases(ev, workspaceRoot, false);
+    if (protectedHit && !hardHit && devBypass) {
+      try {
+        const bypassSecrets = collectSecrets2(reg, readLiveGuardedValues2(workspaceRoot, reg));
+        appendEvent(workspaceRoot, {
+          type: "haunting",
+          kind: "guard_bypass",
+          id: newHauntingId(ev.ts),
+          ts: ev.ts,
+          sessionId: ev.sessionId,
+          severity: "whisper",
+          wardIds: [],
+          wardKind: "haint",
+          tool: ev.tool,
+          inputMasked: redactVariants(rawInputString(ev), bypassSecrets),
+          note: "self-protection bypassed by developer flag"
+        });
+      } catch {
+      }
+    }
+    if (protectedHit && (hardHit || !devBypass)) {
       const liveValues2 = readLiveGuardedValues2(workspaceRoot, reg);
       const secrets2 = collectSecrets2(reg, liveValues2);
       const trailId = newHauntingId(ev.ts);
@@ -14642,7 +14728,7 @@ function runGuard(workspaceRoot) {
 function selfWritesAllowed() {
   return process.env.HAINT_ALLOW_SELF_WRITES === "1";
 }
-function isSelfProtectedWithAliases(ev, workspaceRoot) {
+function isSelfProtectedWithAliases(ev, workspaceRoot, devBypass) {
   const cache = /* @__PURE__ */ new Map();
   const isWrite = isWriteEvent(ev);
   const resolvePath = (candidate) => {
@@ -14665,7 +14751,7 @@ function isSelfProtectedWithAliases(ev, workspaceRoot) {
     return resolved;
   };
   try {
-    return isSelfProtected(ev, workspaceRoot, resolvePath);
+    return isSelfProtected(ev, workspaceRoot, resolvePath, { devBypass });
   } catch (err) {
     if (err instanceof ResolutionCapExceeded) {
       return true;
@@ -15294,6 +15380,9 @@ function renderVigil(sessionId, hauntings) {
   return lines.join("\n");
 }
 function topSource(h) {
+  if (h.note) {
+    return cell(h.note);
+  }
   const trail = h.trail ?? [];
   if (trail.length === 0) {
     return "(none identified)";

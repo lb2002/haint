@@ -87,3 +87,76 @@ describe("guard developer self-write bypass (HAINT_ALLOW_SELF_WRITES)", () => {
     expect(res.stderr).toContain("Haint blocked: scream");
   });
 });
+
+function shell(command: string, session = "s_bypass_shell"): unknown {
+  return {
+    session_id: session,
+    hook_event_name: "PreToolUse",
+    tool_name: "execute_pwsh",
+    tool_input: { command },
+  };
+}
+
+function readEventsLog(): Array<Record<string, unknown>> {
+  try {
+    return readFileSync(join(root, ".haint", "events.jsonl"), "utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+  } catch {
+    return [];
+  }
+}
+
+describe("narrowed developer bypass (Q48 A)", () => {
+  it("still screams with the flag on a write to .haint/wards.json", () => {
+    const res = runGuard(
+      { ...hookWrite, tool_input: { path: ".haint/wards.json", text: "{}" } },
+      "1",
+    );
+    expect(res.status).toBe(2);
+  });
+
+  it("still screams with the flag on a write to .kiro/settings/mcp.json", () => {
+    const res = runGuard(
+      { ...hookWrite, tool_input: { path: ".kiro/settings/mcp.json", text: "{}" } },
+      "1",
+    );
+    expect(res.status).toBe(2);
+  });
+
+  it("still screams with the flag on haint allow, disable and init --force", () => {
+    expect(runGuard(shell("node packages/cli/dist/haint.js allow evil.example"), "1").status).toBe(2);
+    expect(runGuard(shell("node packages/cli/dist/haint.js disable"), "1").status).toBe(2);
+    expect(runGuard(shell("node packages/cli/dist/haint.js init --force"), "1").status).toBe(2);
+  });
+
+  it("allows a build-output write with the flag and records a masked guard_bypass event", () => {
+    const res = runGuard(
+      { ...hookWrite, tool_input: { path: "packages/cli/dist/haint.js", text: "x" } },
+      "1",
+    );
+    expect(res.status).toBe(0);
+    const bypass = readEventsLog().find((e) => e.kind === "guard_bypass");
+    expect(bypass).toBeDefined();
+    expect(bypass?.note).toBe("self-protection bypassed by developer flag");
+    expect(bypass?.severity).toBe("whisper");
+  });
+
+  it("screams on any mention of the flag, even with the flag set", () => {
+    for (const command of [
+      "setx HAINT_ALLOW_SELF_WRITES 1",
+      "$env:HAINT_ALLOW_SELF_WRITES='1'",
+      "export HAINT_ALLOW_SELF_WRITES=1",
+    ]) {
+      expect(runGuard(shell(command), "1").status, command).toBe(2);
+      expect(runGuard(shell(command)).status, command).toBe(2);
+    }
+    const written = {
+      ...hookWrite,
+      tool_name: "fs_write",
+      tool_input: { path: ".env", text: "HAINT_ALLOW_SELF_WRITES=1" },
+    };
+    expect(runGuard(written, "1").status).toBe(2);
+  });
+});

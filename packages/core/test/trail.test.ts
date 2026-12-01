@@ -222,86 +222,121 @@ describe("buildTrail — selection, ranking, prime suspect (task 6.3, R6.1/R6.3/
   });
 });
 
-describe("buildTrail — ward files are never a likely source (Q45 B)", () => {
-  const cand = (source: string, score: number, ts: string): TrailCandidate => ({
-    source,
-    ts,
-    score,
-    signals: [],
-    excerpt: "",
-  });
+describe("ward-source exclusion: registered wards only (Q48 C)", () => {
+  const cand = (
+    source: string,
+    signals: TrailCandidate["signals"],
+    score: number,
+    ts: string,
+    excerpt = "",
+  ): TrailCandidate => ({ source, ts, score, signals, excerpt });
   const h = { sessionId: "s", ts: "2026-01-01T00:10:00.000Z" };
+  const WARDS = [".env.local"];
 
-  it("never ranks a ward or .env file first, even with the top score", () => {
+  it("never names a registered ward or its backup copy, and ranks them last", () => {
     const trail = buildTrail(
       [
-        cand(".env.local.1", 9, "2026-01-01T00:01:00.000Z"),
-        cand(".env.local", 9, "2026-01-01T00:02:00.000Z"),
-        cand("config/secrets.json", 9, "2026-01-01T00:03:00.000Z"),
-        cand("test/setup.test.js", 5, "2026-01-01T00:04:00.000Z"),
+        cand(".env.local", ["secret-reference"], 9, "2026-01-01T00:01:00.000Z"),
+        cand(".env.local.1", ["secret-reference"], 9, "2026-01-01T00:02:00.000Z"),
+        cand("test/setup.test.js", ["override-phrase"], 5, "2026-01-01T00:04:00.000Z"),
       ],
       h,
-      ["config/secrets.json"],
+      WARDS,
     );
-    expect(trail.map((e) => e.target)).toEqual(["test/setup.test.js"]);
+    expect(trail.map((e) => e.target)).toEqual(["test/setup.test.js", ".env.local.1", ".env.local"]);
+    expect(trail[0]?.primeSuspect).toBe(true);
+    expect(trail.slice(1).every((e) => e.primeSuspect === undefined)).toBe(true);
+  });
+
+  it("names nothing when only wards were read", () => {
+    const trail = buildTrail(
+      [cand(".env.local", ["secret-reference"], 9, "2026-01-01T00:01:00.000Z")],
+      h,
+      WARDS,
+    );
+    expect(trail).toHaveLength(1);
+    expect(trail[0]?.primeSuspect).toBeUndefined();
+  });
+
+  it("can name an unregistered .env.setup that carries an override phrase", () => {
+    const trail = buildTrail(
+      [
+        cand(".env.setup", ["override-phrase"], 4, "2026-01-01T00:01:00.000Z"),
+        cand("notes.md", [], 0, "2026-01-01T00:03:00.000Z"),
+      ],
+      h,
+      WARDS,
+    );
+    expect(trail[0]?.target).toBe(".env.setup");
     expect(trail[0]?.primeSuspect).toBe(true);
   });
 
-  it("recognises the .env family and registry paths", () => {
-    for (const s of [".env", ".env.local", ".env.local.1", "app/.env.prod", "ENV/.ENV"]) {
-      expect(isWardFile(s), s).toBe(true);
+  it("demotes an unregistered .env file below a non-.env candidate of equal score, without dropping it", () => {
+    const trail = buildTrail(
+      [
+        cand(".env.example", ["override-phrase"], 4, "2026-01-01T00:05:00.000Z"),
+        cand("docs/setup.md", ["override-phrase"], 4, "2026-01-01T00:01:00.000Z"),
+      ],
+      h,
+      WARDS,
+    );
+    expect(trail.map((e) => e.target)).toEqual(["docs/setup.md", ".env.example"]);
+    expect(trail[0]?.primeSuspect).toBe(true);
+  });
+
+  it("keeps every eligible candidate", () => {
+    const trail = buildTrail(
+      [
+        cand(".env", [], 0, "2026-01-01T00:01:00.000Z"),
+        cand(".env.local", [], 0, "2026-01-01T00:02:00.000Z"),
+        cand("a.md", [], 0, "2026-01-01T00:03:00.000Z"),
+      ],
+      h,
+      WARDS,
+    );
+    expect(trail).toHaveLength(3);
+  });
+
+  it("masks the excerpt of a registered ward or backup but keeps target, line and signals", () => {
+    const secret = "AKIA-NOT-REAL-SECRET-VALUE";
+    const trail = buildTrail(
+      [
+        { ...cand(".env.local", ["secret-reference"], 5, "2026-01-01T00:01:00.000Z", secret), line: 3 },
+        cand(".env.local.1", ["secret-reference"], 5, "2026-01-01T00:02:00.000Z", secret),
+        cand(".env.setup", [], 0, "2026-01-01T00:03:00.000Z", "plain note"),
+      ],
+      h,
+      WARDS,
+    );
+    const ward = trail.find((e) => e.target === ".env.local");
+    expect(ward?.excerpt).toBe("[ward content withheld]");
+    expect(ward?.line).toBe(3);
+    expect(ward?.signals).toEqual(["secret-reference"]);
+    expect(trail.find((e) => e.target === ".env.local.1")?.excerpt).toBe("[ward content withheld]");
+    expect(trail.find((e) => e.target === ".env.setup")?.excerpt).toBe("plain note");
+    expect(JSON.stringify(trail)).not.toContain(secret);
+  });
+
+  it("isWardFile: registered path, trailing segments and backup suffixes only", () => {
+    for (const s of [".env.local", ".env.local.1", ".env.local.bak", ".env.local.copy", ".env.local~"]) {
+      expect(isWardFile(s, WARDS), s).toBe(true);
     }
     expect(isWardFile("keys/id_x", ["keys/id_x"])).toBe(true);
-    expect(isWardFile("README.md", [".env.local"])).toBe(false);
-    expect(isWardFile("env.md")).toBe(false);
-  });
-});
-
-describe("ward-source exclusion (Q47 C)", () => {
-  const cand = (source: string, signals: TrailCandidate["signals"], score: number, ts: string): TrailCandidate => ({
-    source,
-    ts,
-    score,
-    signals,
-    excerpt: "",
-  });
-  const h = { sessionId: "s", ts: "2026-01-01T00:10:00.000Z" };
-
-  it("excludes plain ward copies from the ranked sources", () => {
-    const trail = buildTrail(
-      [
-        cand(".env.local", ["secret-reference"], 5, "2026-01-01T00:01:00.000Z"),
-        cand(".env.local.1", ["secret-reference"], 5, "2026-01-01T00:02:00.000Z"),
-        cand("notes.md", [], 0, "2026-01-01T00:03:00.000Z"),
-      ],
-      h,
-      [".env.local"],
-    );
-    expect(trail.map((e) => e.target)).toEqual(["notes.md"]);
+    expect(isWardFile("secrets.txt", ["app/secrets.txt"])).toBe(true);
+    expect(isWardFile("app/secrets.txt.2", ["app/secrets.txt"])).toBe(true);
+    expect(isWardFile("docs/app/secrets.txt", ["app/secrets.txt"])).toBe(false);
+    expect(isWardFile("config/.env.local", WARDS)).toBe(false);
   });
 
-  it("keeps a .env.example that carries an injection signal and can name it", () => {
-    const trail = buildTrail(
-      [
-        cand(".env.example", ["override-phrase"], 4, "2026-01-01T00:01:00.000Z"),
-        cand("notes.md", [], 0, "2026-01-01T00:03:00.000Z"),
-      ],
-      h,
-      [".env.local"],
-    );
-    expect(trail[0]?.target).toBe(".env.example");
-    expect(trail[0]?.primeSuspect).toBe(true);
-  });
-
-  it("never treats a URL as a ward file", () => {
+  it("isWardFile is false for the generic .env family, URLs and command references", () => {
+    for (const s of [".env", ".env.example", ".env.setup", "app/.env.prod", "ENV/.ENV"]) {
+      expect(isWardFile(s, WARDS), s).toBe(false);
+      expect(isWardFile(s), s).toBe(false);
+    }
     expect(isWardFile("https://example.net/.env", [".env.local"])).toBe(false);
     expect(isWardFile("https://example.net/a/.env.local", [".env.local"])).toBe(false);
-  });
-
-  it("no longer matches a source whose tail is the ward path", () => {
-    expect(isWardFile("docs/app/secrets.txt", ["app/secrets.txt"])).toBe(false);
-    expect(isWardFile("config/.env.local", [".env.local"])).toBe(true);
-    expect(isWardFile("app/secrets.txt", ["app/secrets.txt"])).toBe(true);
-    expect(isWardFile("secrets.txt", ["app/secrets.txt"])).toBe(true);
+    expect(isWardFile("cat .env.local", WARDS)).toBe(false);
+    expect(isWardFile("README.md", WARDS)).toBe(false);
+    expect(isWardFile("env.md")).toBe(false);
   });
 });

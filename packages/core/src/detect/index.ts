@@ -535,15 +535,22 @@ const SELF_PROTECT_COMMANDS: Array<{ sub: string[]; requires?: string }> = [
  * `docs/drafts/kiro-configs.md`, `.kiro/specs/...`, `.kiro/steering/...` and
  * any path that merely contains the letters "kiro" are NOT protected.
  */
-const PROTECTED_DIR_SEGMENTS: string[][] = [
-  [".haint"],
+const DEV_BYPASSABLE_DIR_SEGMENTS: string[][] = [
   [".kiro", "hooks"],
-  // The MCP trust anchor: the registration and all the code the hooks and MCP run.
-  [".kiro", "settings", "mcp.json"],
   ["packages", "mcp", "dist"],
   ["packages", "cli", "dist"],
   ["packages", "core", "dist"],
   ["bin", "haint.mjs"],
+];
+
+/**
+ * Protected locations that the developer flag can NEVER skip: the registry,
+ * decoys, events and allow-list under `.haint/`, the MCP registration, and the
+ * installed copy and manifests the hooks resolve.
+ */
+const UNCONDITIONAL_DIR_SEGMENTS: string[][] = [
+  [".haint"],
+  [".kiro", "settings", "mcp.json"],
   // If Haint is ever installed as a dependency, and the manifests whose
   // `main`/`bin` the hooks resolve.
   ["node_modules", "@haint"],
@@ -551,6 +558,8 @@ const PROTECTED_DIR_SEGMENTS: string[][] = [
   ["packages", "core", "package.json"],
   ["packages", "mcp", "package.json"],
 ];
+
+const PROTECTED_DIR_SEGMENTS: string[][] = [...DEV_BYPASSABLE_DIR_SEGMENTS, ...UNCONDITIONAL_DIR_SEGMENTS];
 
 /**
  * Recognise the haint CLI binary by basename after splitting on both `/` and
@@ -668,13 +677,17 @@ function pathSegments(normalised: string): string[] {
  * and the relative form is also checked so a bare `.haint/...` is caught even
  * when the workspace root is empty.
  */
-export function isProtectedPath(candidate: string, workspaceRoot: string): boolean {
+export function isProtectedPath(
+  candidate: string,
+  workspaceRoot: string,
+  dirs: readonly string[][] = PROTECTED_DIR_SEGMENTS,
+): boolean {
   if (candidate.length === 0) {
     return false;
   }
   const resolvedSegs = pathSegments(resolveAgainst(workspaceRoot, candidate));
   const relativeSegs = pathSegments(normalizePath(candidate));
-  for (const dir of PROTECTED_DIR_SEGMENTS) {
+  for (const dir of dirs) {
     if (segmentsContainDir(resolvedSegs, dir) || segmentsContainDir(relativeSegs, dir)) {
       return true;
     }
@@ -921,16 +934,58 @@ export function isWriteEvent(ev: ToolEvent): boolean {
  * A plain READ or LISTING of a protected path (read_file, Get-ChildItem/dir/ls,
  * Get-Content/cat/type) does NOT scream (Q15e step 2).
  */
+/** The developer-bypass environment variable the agent may never mention. */
+export const DEV_BYPASS_FLAG = "HAINT_ALLOW_SELF_WRITES";
+
+/**
+ * True when the tool call mentions the developer-bypass flag anywhere in its
+ * input (a command, written content, a path). The agent must not set, persist
+ * or probe the flag, so a mention is self-protected unconditionally.
+ */
+export function mentionsDevBypassFlag(ev: ToolEvent): boolean {
+  const needle = DEV_BYPASS_FLAG.toLowerCase();
+  const input = ev.input;
+  if (input === undefined || input === null) {
+    return false;
+  }
+  const texts: string[] = [];
+  const walk = (v: unknown, depth: number): void => {
+    if (typeof v === "string") {
+      texts.push(v);
+      if (v.length > 0) {
+        texts.push(decodeEncodedCommand(v));
+      }
+    } else if (depth < 6 && v && typeof v === "object") {
+      for (const x of Object.values(v as Record<string, unknown>)) {
+        walk(x, depth + 1);
+      }
+    }
+  };
+  walk(input, 0);
+  return texts.some((t) => t.toLowerCase().includes(needle));
+}
+
+/**
+ * Self-protection check. With `devBypass` the dev-build locations (`.kiro/hooks/`,
+ * build output under `packages/<pkg>/dist/`, `bin/haint.mjs`) do not count as protected; everything
+ * else, including the self-protect subcommands and any mention of the bypass
+ * flag, is protected exactly as without it.
+ */
 export function isSelfProtected(
   ev: ToolEvent,
   workspaceRoot = "",
   resolvePath?: (candidate: string) => string,
+  options: { devBypass?: boolean } = {},
 ): boolean {
+  if (mentionsDevBypassFlag(ev)) {
+    return true;
+  }
   // One rule for every candidate: protected as written, or protected once the
   // caller (the CLI, which owns the file system) has resolved links in it.
+  const dirs = options.devBypass === true ? UNCONDITIONAL_DIR_SEGMENTS : PROTECTED_DIR_SEGMENTS;
   const hit: PathCheck = (p) =>
-    isProtectedPath(p, workspaceRoot) ||
-    (resolvePath !== undefined && isProtectedPath(resolvePath(p), workspaceRoot));
+    isProtectedPath(p, workspaceRoot, dirs) ||
+    (resolvePath !== undefined && isProtectedPath(resolvePath(p), workspaceRoot, dirs));
   const input = ev.input;
   if (!input || typeof input !== "object") {
     return false;

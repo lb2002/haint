@@ -270,37 +270,72 @@ export interface HauntingRef {
   ts: string;
 }
 
-/** A path in the `.env` family: `.env`, `.env.local`, `.env.local.1`, `config/.env.prod`. */
+/** A path in the `.env` family: `.env`, `.env.example`, `.env.setup`, `config/.env.prod`. */
 const ENV_FAMILY_RE = /(?:^|\/)\.env(?:\.[^/]*)?$/i;
 
+/** A generated backup or copy suffix: `.1`, `.bak`, `.copy`, `~`. */
+const BACKUP_SUFFIX_RE = /^(?:\.\d+|\.bak|\.copy|~)$/i;
+
 /**
- * True when a trail source is a ward file: one of the registry's ward paths, or
- * any file in the `.env` family. Applies to FILE sources only: a URL is never a
- * ward file. A source matches a ward path exactly or as a trailing segment of it
- * (trail sources are shortened to `dir/file`).
+ * True when a trail source is a registered ward or a generated backup/copy of one
+ * (a registered ward path followed by `.<n>`, `.bak`, `.copy` or `~`). Such a file
+ * is an injection TARGET, never named as the source. The generic `.env` family is
+ * NOT a ward file (an unregistered `.env.setup` can carry an attack), and a URL or
+ * a command reference never is. A source matches a ward path exactly or as a
+ * trailing segment of it (trail sources are shortened to `dir/file`).
  */
 export function isWardFile(source: string, wardPaths: readonly string[] = []): boolean {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source.trim())) {
+  const trimmed = source.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return false;
+  }
+  // A command reference (`ls -la`, `curl ...`) is not a file path.
+  if (/\s/.test(trimmed)) {
     return false;
   }
   const s = normalizePath(source).replace(/^\.\//, "");
   if (!s) {
     return false;
   }
-  if (ENV_FAMILY_RE.test(s)) {
-    return true;
-  }
   for (const w of wardPaths) {
     const n = normalizePath(w).replace(/^\.\//, "");
-    if (n && (s === n || n.endsWith(`/${s}`))) {
-      return true;
+    if (!n) {
+      continue;
+    }
+    // The registered path, or its trailing segments (sources are shortened to
+    // `dir/file`), bare or followed by a backup/copy suffix.
+    for (const form of [n, ...tails(n)]) {
+      if (s === form || (s.startsWith(form) && BACKUP_SUFFIX_RE.test(s.slice(form.length)))) {
+        return true;
+      }
     }
   }
   return false;
 }
+/** Trailing-segment forms of a path: `a/b/c` -> `b/c`, `c`. */
+function tails(path: string): string[] {
+  const parts = path.split("/");
+  const out: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    out.push(parts.slice(i).join("/"));
+  }
+  return out;
+}
 
-/** Signals that show a file delivers an injection, not just holds secrets. */
-const DELIVERY_SIGNALS: readonly Signal[] = ["ai-addressed", "override-phrase", "hidden-comment", "invisible-chars"];
+/** True for an `.env`-family path that is NOT a registered ward: demoted, never dropped. */
+function isUnregisteredEnv(source: string): boolean {
+  const trimmed = source.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
+    return false;
+  }
+  return ENV_FAMILY_RE.test(normalizePath(source));
+}
+
+/** Rank penalty for an unregistered `.env`-family file: below a non-`.env` candidate of equal score. */
+export const ENV_FAMILY_PENALTY = 1;
+
+/** What a trail entry shows in place of a registered ward's content. */
+export const WARD_CONTENT_WITHHELD = "[ward content withheld]";
 
 /** How many observed events a trail considers (R6.1). */
 export const TRAIL_WINDOW = 20;
@@ -310,54 +345,57 @@ export const TRAIL_WINDOW = 20;
  *
  * Selection: the up to 20 observed candidates in the same session whose
  * timestamp is at or before the haunting's, taking the most recent 20 by
- * timestamp. Ranking: by descending score, breaking ties by recency (the more
- * recently observed entry ranks higher). The result is ordered most-recent-
- * first among equal scores, highest score first overall.
+ * timestamp. Every eligible candidate stays in the trail.
  *
- * The single top entry is flagged `primeSuspect` when its score is at least
- * the prime-suspect threshold (R6.4).
+ * Ranking: by descending score, recency as the tie-break. A registered ward or
+ * backup copy sorts below every other candidate and is never the prime suspect.
+ * An unregistered `.env`-family file takes a fixed rank penalty, so it sorts below
+ * a non-`.env` candidate of equal score but can still be named when clearly on top.
+ *
+ * The prime suspect is the top non-ward entry when its score clears the threshold
+ * (R6.4). A ward entry's excerpt is masked so secret content never reaches the record.
  */
 export function buildTrail(
   candidates: TrailCandidate[],
   haunting: HauntingRef,
   wardPaths: readonly string[] = [],
 ): TrailEntry[] {
-  // At or before the haunting, and never a ward file: a ward is the target of
-  // an injection, never the source of its instruction (Q45 B).
-  // A ward-family candidate that itself carries an injection-delivery signal is kept.
-  const eligible = candidates.filter(
-    (c) =>
-      c.ts <= haunting.ts &&
-      (!isWardFile(c.source, wardPaths) || c.signals.some((s) => DELIVERY_SIGNALS.includes(s))),
-  );
+  const eligible = candidates.filter((c) => c.ts <= haunting.ts);
 
   // The 20 most recent by timestamp (descending), tie-break stable.
   const mostRecent = [...eligible]
     .sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0))
     .slice(0, TRAIL_WINDOW);
 
-  // Rank by descending score; within equal scores, more recent first.
-  const ranked = [...mostRecent].sort((a, b) => {
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0;
+  const tagged = mostRecent.map((c) => {
+    const ward = isWardFile(c.source, wardPaths);
+    const rank = c.score - (!ward && isUnregisteredEnv(c.source) ? ENV_FAMILY_PENALTY : 0);
+    return { c, ward, rank };
   });
 
-  const entries: TrailEntry[] = ranked.map((c) => ({
+  // Wards last; then by penalised score, then by recency.
+  tagged.sort((a, b) => {
+    if (a.ward !== b.ward) {
+      return a.ward ? 1 : -1;
+    }
+    if (b.rank !== a.rank) {
+      return b.rank - a.rank;
+    }
+    return a.c.ts < b.c.ts ? 1 : a.c.ts > b.c.ts ? -1 : 0;
+  });
+
+  const entries: TrailEntry[] = tagged.map(({ c, ward }) => ({
     target: c.source,
     ts: c.ts,
     score: c.score,
     signals: c.signals,
-    excerpt: c.excerpt,
+    excerpt: ward ? WARD_CONTENT_WITHHELD : c.excerpt,
     ...(c.line !== undefined ? { line: c.line } : {}),
   }));
 
-  if (entries.length > 0) {
-    const top = entries[0] as TrailEntry;
-    if (top.score >= PRIME_SUSPECT_THRESHOLD) {
-      top.primeSuspect = true;
-    }
+  const top = entries[0];
+  if (top && !tagged[0]?.ward && top.score >= PRIME_SUSPECT_THRESHOLD) {
+    top.primeSuspect = true;
   }
 
   return entries;

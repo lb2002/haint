@@ -547,4 +547,24 @@ describe("ward files are never the likely source (Q46)", () => {
     expect(shown[0]?.primeSuspect).toBe(true);
     expect(shown.some((e) => e.target.includes(".env"))).toBe(false);
   });
+
+  it("displayTrail keeps an unregistered .env.setup and leads with the real source", () => {
+    const entry = (target: string, score: number, primeSuspect: boolean) => ({
+      target,
+      score,
+      signals: [],
+      primeSuspect,
+    });
+    const shown = displayTrail(
+      {
+        tool: "t",
+        wardKind: "env",
+        inputMasked: "",
+        entries: [entry(".env.setup", 6, true), entry(".env.local", 5, false), entry("README.md", 2, false)],
+      },
+      ".env.local",
+    );
+    expect(shown.map((e) => e.target)).toEqual([".env.setup", "README.md"]);
+    expect(shown[0]?.primeSuspect).toBe(true);
+  });
 });

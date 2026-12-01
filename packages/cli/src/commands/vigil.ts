@@ -145,6 +145,9 @@ function renderVigil(sessionId: string, hauntings: HauntingEvent[]): string {
 
 /** The top likely source for a haunting: the prime suspect, else the top entry. */
 function topSource(h: HauntingEvent): string {
+  if (h.note) {
+    return cell(h.note);
+  }
   const trail = h.trail ?? [];
   if (trail.length === 0) {
     return "(none identified)";
