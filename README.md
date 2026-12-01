@@ -89,9 +89,9 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
 - **Security and dual use:** see [SECURITY.md](SECURITY.md).
 
 ## Quick start (Windows, PowerShell)
-Prerequisites: **Node.js 22 or newer**. (Corepack/pnpm is only needed for the from-source build below — the `npx` quick start does not use it.)
+Prerequisites: **Node.js 22 or newer** for the from-source build; the `init`/guard runtime is lighter and was verified on Node 20 as well. (Corepack/pnpm is only needed for the from-source build below — the `npx` quick start does not use it.)
 
-The commands are shown in Windows PowerShell, the platform Haint was built and tested on; the `npx … init` step itself is not Windows-only and needs only Node.js 22+. Only the `core.longpaths` line in the from-source build is Windows-specific.
+The commands are shown in Windows PowerShell, the platform Haint was built and tested on; the `npx … init` step itself is not Windows-only. `init` and the guard's three outcomes (allow a harmless command, scream on attempted egress, scream on a write to Haint's own files) were checked on Windows 11 and on Ubuntu via WSL, the WSL run on Node 20. Only the `core.longpaths` line in the from-source build is Windows-specific.
 
 ```powershell
 npx github:lb2002/haint init
