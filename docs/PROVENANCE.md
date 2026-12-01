@@ -50,6 +50,7 @@ From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --
 - `6495f1d` — redact the SubagentStop label on both sides of normalisation (security re-review).
 - `d50f9ba` — drop the SubagentStop label entirely if a ward survives redaction; a provable backstop (security re-review).
 - `a28cfa9` — mask sub-floor secrets in the SubagentStop label and apply the length floor only to the drop check (security re-review).
+- `9502f43` — the Wake flip review: the one-shot flash never lingers (unmount timer + exempt from the scene pause) and the hero number counts 0→34 in the candle colour instead of flashing the bare figure in leak-red.
 
 These are review fixes, tests, regenerated data and tooling — not feature code.
 
