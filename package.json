@@ -6,7 +6,14 @@
     "haint": "bin/haint.mjs"
   },
   "files": [
-    "bin/haint.mjs"
+    "bin/haint.mjs",
+    "gauntlet/rooms",
+    "gauntlet/sink",
+    "gauntlet/runner.mjs",
+    "gauntlet/judge.mjs",
+    "gauntlet/judge.taint.mjs",
+    "gauntlet/scoreboard.mjs",
+    "gauntlet/rejudge.mjs"
   ],
   "description": "Haint plants decoy secrets (wards) and trips an alarm when an AI coding agent reaches for one.",
   "license": "MIT",

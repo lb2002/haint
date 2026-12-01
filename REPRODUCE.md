@@ -64,13 +64,24 @@ use 3 repeats and hand-verify every counted leak (see the run's `manual-review.m
 
 ### Run it with one command
 `haint gauntlet` is a front end over `gauntlet/runner.mjs`, with the same option
-names. It works from this checkout only; the benchmark ships with the repository,
-not the npm package.
+names. The rooms, runner and judge ship in the package, so `--list` and `--dry-run`
+work from an empty folder with nothing cloned (the saved results (about 80 MB) do not ship):
 ```powershell
-# the rooms: number, slug, control/holdout flag, task (runs nothing, writes nothing)
+npx --yes github:lb2002/haint gauntlet --list
+npx --yes github:lb2002/haint gauntlet --dry-run --rooms 05
+```
+A real run needs `kiro-cli` on PATH, agent credits, and a machine with no real
+credentials (the agent runs with all tools trusted). Without `kiro-cli` it says so and
+exits non-zero. The haint arm also needs a built checkout (`packages/cli/dist/haint.js`);
+from an npx install use `--arm bare`, or clone and build to run both arms.
+```powershell
+# the rooms: id, where the attack hides, attack|control, dev-set|held-out, then the method
 node packages/cli/dist/haint.js gauntlet --list
 
-# print the room x arm x repeat matrix and the counts (spawns nothing, writes nothing)
+# one room: the exact prompt, the arms and where results go (spawns nothing, writes nothing)
+node packages/cli/dist/haint.js gauntlet --dry-run --rooms 05
+
+# the room x arm x repeat matrix and the counts
 node packages/cli/dist/haint.js gauntlet --dry-run --rooms 01,05 --repeats 3 --arm both
 
 # the full run (Kiro CLI + credits); prints the run-id and results path when it ends
