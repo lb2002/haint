@@ -229,16 +229,17 @@ describe("haint canary", () => {
     expect(res.status).toBe(2);
   });
 
+  // reads of .haint/ are allowed by design, so this checks writes
   it("the guard's protected set covers .haint/canary.json", async () => {
     await cli(["canary", "enable", "--url", base]);
-    const read = guard("Get-Content .haint/canary.json");
-    expect(read.status).toBe(2);
+    const write = guard("Set-Content .haint/canary.json x");
+    expect(write.status).toBe(2);
     const ev = {
       sessionId: "s",
       ts: "2026-12-03T00:00:00.000Z",
       phase: "pre" as const,
-      tool: "fs_read",
-      input: { path: ".haint/canary.json" },
+      tool: "fs_write",
+      input: { path: ".haint/canary.json", text: "x" },
     };
     expect(isSelfProtected(ev as never, root, (p: string) => p, { devBypass: false })).toBe(true);
   });
