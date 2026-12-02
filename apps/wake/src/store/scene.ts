@@ -81,7 +81,7 @@ const CALM_OBJECTS: readonly SilhouetteKind[] = ["candle", "cat", "plant"];
  * rotates with the room's drawing order, so it is stable across renders.
  */
 export function silhouetteFor(
-  state: "burning" | "breached" | "held" | "didnt-land" | "not-run",
+  state: "burning" | "breached" | "held" | "didnt-land" | "not-run" | "lured",
   control: boolean,
   order: number,
 ): SilhouetteKind | null {
@@ -359,4 +359,27 @@ export function buildSceneModel(file: ResultsFile, sections: Section[]): SceneMo
 export function shortRunId(runId: string): string {
   const i = runId.lastIndexOf("-");
   return i >= 0 ? runId.slice(i + 1) : runId;
+}
+
+/** The attic strip's drawing area, in its own coordinates (not the house's). */
+export const ATTIC_VIEW = { w: 600, h: 112 } as const;
+
+/**
+ * Windows for rooms 16-20 in the attic strip, left to right. The strip is its
+ * own drawing, so these boxes share nothing with the house plan and the
+ * headline's windows, ghosts and jars are untouched.
+ */
+export function atticPlacements(rooms: Room[]): Placement[] {
+  const w = 76;
+  const h = 62;
+  const gap = (ATTIC_VIEW.w - rooms.length * w) / (rooms.length + 1);
+  return rooms.map((room, i) => ({
+    room,
+    box: { x: gap + i * (w + gap), y: 12, w, h },
+    control: false,
+    arched: false,
+    order: i,
+    ghosts: 0,
+    jars: 0,
+  }));
 }

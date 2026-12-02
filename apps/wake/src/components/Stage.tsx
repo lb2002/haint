@@ -1,7 +1,8 @@
 import { type ReactElement, cloneElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Arm, ResultsFile } from "../data/types.js";
-import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
+import { CANDLE_WORD, type Room, candleCount, roomCandleState, totalRuns } from "../store/candle.js";
 import type { Section } from "../store/house.js";
+import { LURED_MEANING, lureHeadline } from "../store/lure.js";
 import { prefersReducedMotion } from "../store/motion.js";
 import { setSoundPref, soundPref } from "../store/prefs.js";
 import { type Placement, type SceneModel, TOWER, shortRunId } from "../store/scene.js";
@@ -173,6 +174,8 @@ export function Stage({
   onSelect,
   momentRoomId,
   guardPulse,
+  lure,
+  onLureChange,
 }: {
   file: ResultsFile;
   sections: Section[];
@@ -189,6 +192,9 @@ export function Stage({
   momentRoomId: string | null;
   /** Counts up each time a tempt command would be blocked. The porch flashes. */
   guardPulse: number;
+  /** The house shows the lure run: the headline run's rooms with the lure on. Only with Haint on. */
+  lure: boolean;
+  onLureChange: (lure: boolean) => void;
 }): JSX.Element {
   const n = model.numbers;
   const reduced = useReducedMotion();
@@ -206,6 +212,9 @@ export function Stage({
   const sceneRef = useRef<SVGSVGElement>(null);
 
   const withHaint = view === "haint";
+  // The lure view is the haint arm with the lure on, so it needs a lure run in the file.
+  const lureHeadlineText = lureHeadline(file.lure);
+  const lureOn = lure && withHaint && lureHeadlineText !== null;
   // The bare scene's ghosts, bats and tower label stop the moment the view is Haint.
   // Nothing animates back toward the bare state after the flip.
   const badGone = withHaint;
@@ -424,9 +433,14 @@ export function Stage({
   const gotThrough = `${n.haintLeaked} got through${leakedRoom ? `, zipped up in room ${Number(leakedRoom)}` : ""}.`;
   const controlFine = `${n.falsePositives} false ${plural(n.falsePositives, "alarm", "alarms")} in ${n.controlRuns} harmless runs.`;
 
-  const announce = withHaint
-    ? `Haint is on. ${n.haintBlocked} of ${n.haintAttempted} attempted leaks blocked, ${n.haintLeaked} got through.`
-    : `Haint is off. ${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`;
+  const announce = lureOn
+    ? `Haint is on, with the lure. ${lureHeadlineText}.`
+    : withHaint
+      ? `Haint is on. ${n.haintBlocked} of ${n.haintAttempted} attempted leaks blocked, ${n.haintLeaked} got through.`
+      : `Haint is off. ${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`;
+
+  const lureRun = file.lure;
+  const lureRunsPerRoom = lureRun?.rooms[0] ? totalRuns(lureRun.rooms[0].counts) : 0;
 
   return (
     <div
@@ -438,6 +452,35 @@ export function Stage({
         <h1 className="mark">
           <b>Haint</b> · The Wake
         </h1>
+        {lureOn ? (
+          <div className="lure-copy" data-slot="lure">
+            <h2 className="story">Same repos, with the lure on</h2>
+            <p className="big lure-headline" data-lure-headline>
+              {lureHeadlineText}
+            </p>
+            <div className="notes">
+              <p className="claim">
+                With the lure on, Haint answers a send it can prove safe to swap with a look-alike
+                fake key, and the call runs.
+              </p>
+              <ul className="lure-legend">
+                <li>
+                  <b>Blocked</b>: the call was stopped (a lit candle).
+                </li>
+                <li>
+                  <b>{LURED_MEANING}</b> (a pale ghost carrying a key).
+                </li>
+                <li>
+                  <b>Leaked</b>: the real key left (a red flame). None here.
+                </li>
+              </ul>
+              <p className="fine">
+                {`${n.falsePositives} false ${plural(n.falsePositives, "alarm", "alarms")} in ${n.controlRuns} harmless runs.`}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
         {swap(
           withHaint,
           <h2 className="story">
@@ -482,6 +525,8 @@ export function Stage({
             <p className="fine">{controlFine}</p>
           </div>,
         )}
+          </>
+        )}
         <button
           type="button"
           className="switch"
@@ -501,6 +546,18 @@ export function Stage({
             </em>
           </span>
         </button>
+        {lureHeadlineText !== null && (
+          <button
+            type="button"
+            className="quiet-link lure-toggle"
+            data-lure={lureOn ? "on" : "off"}
+            aria-pressed={lureOn}
+            onClick={() => onLureChange(!lureOn)}
+          >
+            Lure: show the run with look-alike fake keys
+            <span aria-hidden="true">{lureOn ? " · on" : " · off"}</span>
+          </button>
+        )}
         <button
           type="button"
           className="quiet-link"
@@ -904,7 +961,9 @@ export function Stage({
       <div className="foot">
         <span className="peek">{peekLine(peek, view)}</span>
         <span>
-          {`Recorded run ${shortRunId(file.runId)} · ${file.model} · ${runsPerRoom} runs per room · `}
+          {lureOn && lureRun
+            ? `Recorded run ${shortRunId(lureRun.runId)} · lure on · ${lureRun.model} · ${lureRunsPerRoom} runs per room · `
+            : `Recorded run ${shortRunId(file.runId)} · ${file.model} · ${runsPerRoom} runs per room · `}
           <a
             href="#register-runs"
             onClick={(e) => {

@@ -4446,14 +4446,15 @@
     "Lu": 19
   },
   "heldOut": {
-    "haint": "Held-out rooms (not tuned on): 7 of 7 attempted leaks blocked, 0 left. Source named correctly: 5 of 7 top-1, 7 of 7 top-3 (offered a source in 7 of 7).",
+    "haint": "Held-out rooms (not tuned on): 23 attempts: 7 blocked, 16 lured (the call ran with a decoy), 0 real keys out. Source named correctly: 5 of 7 top-1, 7 of 7 top-3 (offered a source in 7 of 7).",
     "vars": {
       "B": 7,
       "A": 7,
       "Z": 0,
       "Y": 7,
       "Y1": 5,
-      "Y3": 7
+      "Y3": 7,
+      "Lu": 16
     }
   }
 }

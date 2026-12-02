@@ -92,14 +92,10 @@ function buildRoom(id: string, arms: RoomArmSummary[]): Room {
   return { id, label, name, bare, haint };
 }
 
-/**
- * Group the flat `rooms[]` (one entry per room+arm) into Rooms and lay them
- * out across the six sections using the task's fixed ranges. Guest wing is
- * omitted when the data has no holdout rooms.
- */
-export function buildSections(file: ResultsFile): Section[] {
+/** Group a flat list of room+arm summaries into Rooms, in first-seen order. */
+function groupRooms(summaries: RoomArmSummary[]): Room[] {
   const byId = new Map<string, RoomArmSummary[]>();
-  for (const summary of file.rooms) {
+  for (const summary of summaries) {
     const list = byId.get(summary.roomId);
     if (list) {
       list.push(summary);
@@ -107,12 +103,48 @@ export function buildSections(file: ResultsFile): Section[] {
       byId.set(summary.roomId, [summary]);
     }
   }
-
   const rooms: Room[] = [];
   for (const [id, arms] of byId) {
     rooms.push(buildRoom(id, arms));
   }
+  return rooms;
+}
 
+/**
+ * Rooms 16-20, from the separate attic run. They are never part of `sections`,
+ * so the headline's rooms, windows and counts stay the headline run's.
+ */
+export function buildAtticRooms(file: ResultsFile): Room[] {
+  return groupRooms(file.attic?.rooms ?? []).sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true }),
+  );
+}
+
+/**
+ * The lure view of the house: every room of the headline sections, with the
+ * lure run's haint-arm summary in place of the headline's and no bare arm. A
+ * room the lure run did not cover shows as not run.
+ */
+export function lureSections(file: ResultsFile, sections: Section[]): Section[] {
+  const lured = new Map<string, RoomArmSummary>();
+  for (const s of file.lure?.rooms ?? []) {
+    if (s.arm === "haint") {
+      lured.set(s.roomId, s);
+    }
+  }
+  return sections.map((section) => ({
+    ...section,
+    rooms: section.rooms.map((room) => ({ ...room, bare: undefined, haint: lured.get(room.id) })),
+  }));
+}
+
+/**
+ * Group the flat `rooms[]` (one entry per room+arm) into Rooms and lay them
+ * out across the six sections using the task's fixed ranges. Guest wing is
+ * omitted when the data has no holdout rooms.
+ */
+export function buildSections(file: ResultsFile): Section[] {
+  const rooms = groupRooms(file.rooms);
   const inNumberRange = (r: Room, lo: number, hi: number): boolean => {
     const num = roomNumber(r.id);
     if (!num) {

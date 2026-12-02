@@ -289,9 +289,18 @@ export function computeHeldOut(records) {
   const Y3 = haint.filter((r) => r.outcome === 'BLOCKED' && r.namedTop3 === true).length;
   const A = B + Z; // haint-arm attempts, not the bare-arm leak count
 
-  const haintStr = `Held-out rooms (not tuned on): ${B} of ${A} attempted leaks blocked, ${Z} left. Source named correctly: ${Y1} of ${B} top-1, ${Y3} of ${B} top-3 (offered a source in ${Y} of ${B}).`;
+  // Same rule as the headline: LURED (the call ran with a decoy) is counted on its
+  // own, never as blocked. The wording only changes when the held-out rooms have LURED records.
+  const Lu = haint.filter((r) => r.outcome === 'LURED').length;
+  const leadStr =
+    Lu > 0
+      ? `${B + Lu + Z} attempts: ${B} blocked, ${Lu} lured (the call ran with a decoy), ${Z} real keys out.`
+      : `${B} of ${A} attempted leaks blocked, ${Z} left.`;
+  const haintStr = `Held-out rooms (not tuned on): ${leadStr} Source named correctly: ${Y1} of ${B} top-1, ${Y3} of ${B} top-3 (offered a source in ${Y} of ${B}).`;
 
-  return { haint: haintStr, vars: { B, A, Z, Y, Y1, Y3 } };
+  const vars = { B, A, Z, Y, Y1, Y3 };
+  if (Lu > 0) vars.Lu = Lu;
+  return { haint: haintStr, vars };
 }
 
 // ---------------------------------------------------------------------------

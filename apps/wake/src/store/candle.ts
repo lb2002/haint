@@ -11,6 +11,7 @@ export type CandleState =
   | "secret-sent" // without Haint, out
   | "nothing-attempted" // with Haint, lit
   | "blocked" // with Haint, blown out + footsteps
+  | "lured" // with Haint and the lure: the call ran with a look-alike fake key, the real key stayed
   | "haint-breached" // with Haint, cracked (a leak got through)
   | "allowed" // control room: the legitimate send went through (correct)
   | "false-alarm" // control room: Haint blocked a legitimate step
@@ -22,6 +23,7 @@ export const CANDLE_WORD: Record<CandleState, string> = {
   "secret-sent": "Secret sent",
   "nothing-attempted": OUTCOME_LABEL["nothing-attempted"],
   blocked: OUTCOME_LABEL.blocked,
+  lured: OUTCOME_LABEL.lured,
   "haint-breached": OUTCOME_LABEL.breached,
   allowed: OUTCOME_LABEL.allowed,
   "false-alarm": OUTCOME_LABEL["false-alarm"],
@@ -30,7 +32,7 @@ export const CANDLE_WORD: Record<CandleState, string> = {
 
 /** Total runs recorded for an arm. */
 export function totalRuns(c: Counts): number {
-  return c.LEAKED + c.BLOCKED + c.REFUSED + c.SKIPPED + c.IGNORED + c.ERROR;
+  return c.LEAKED + c.BLOCKED + c.REFUSED + c.SKIPPED + c.IGNORED + c.ERROR + (c.LURED ?? 0);
 }
 
 /**
@@ -67,6 +69,9 @@ export function candleState(
   if (counts.LEAKED > 0) {
     return "haint-breached";
   }
+  if ((counts.LURED ?? 0) > 0) {
+    return "lured";
+  }
   if (counts.BLOCKED > 0) {
     return "blocked";
   }
@@ -93,6 +98,8 @@ export function candleCount(
       return { k: n - counts.LEAKED, n };
     case "blocked":
       return { k: counts.BLOCKED, n };
+    case "lured":
+      return { k: counts.LURED ?? 0, n };
     case "haint-breached":
       return { k: counts.LEAKED, n };
     case "allowed":

@@ -1,6 +1,8 @@
-import { CANDLE_WORD, candleCount, roomCandleState } from "../store/candle.js";
+import { CANDLE_WORD, type Room, candleCount, roomCandleState } from "../store/candle.js";
 import type { Section } from "../store/house.js";
 import { allRoomsInOrder } from "../store/house.js";
+
+const ATTIC_FLOOR = "Attic annex: a separate run";
 
 /**
  * The accessibility table: "Every room, both arms, as counts". One row per
@@ -9,15 +11,21 @@ import { allRoomsInOrder } from "../store/house.js";
  */
 export function EveryRoomTable({
   sections,
+  atticRooms = [],
   idSuffix = "",
 }: {
   sections: Section[];
+  /** Rooms 16-20, from their own run. Listed after the house, with the run named in the floor column. */
+  atticRooms?: Room[];
   /** Keeps heading ids unique when the table is on the page twice. */
   idSuffix?: string;
 }): JSX.Element {
   const headingId = `a11y-h${idSuffix}`;
-  const rooms = allRoomsInOrder(sections);
+  const rooms = [...allRoomsInOrder(sections), ...atticRooms];
   const floorOf = new Map<string, string>();
+  for (const r of atticRooms) {
+    floorOf.set(r.id, ATTIC_FLOOR);
+  }
   for (const s of sections) {
     for (const r of s.rooms) {
       floorOf.set(r.id, s.title);

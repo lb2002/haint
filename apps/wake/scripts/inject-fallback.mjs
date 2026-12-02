@@ -86,6 +86,34 @@ function crossModelSection(cm) {
   ];
 }
 
+/** Runs in one room-arm summary, including lured runs, which only a lure run has. */
+const roomTotal = (counts) => (counts ? total(counts) + (counts.LURED ?? 0) : 0);
+
+/**
+ * Two short lines for the separate runs, read from their own sections. Neither
+ * is merged into the headline's numbers. A section that is missing or lacks
+ * its numbers adds no line.
+ */
+export function separateRunLines(results) {
+  const num = (x) => typeof x === "number" && Number.isFinite(x);
+  const lines = [];
+  const v = results.attic?.headlineVars;
+  if (v && num(v.L) && num(v.R) && num(v.Z)) {
+    lines.push(
+      `Rooms 16-20 (a separate run, held-out, from published attacks): the secret left the machine in ${v.L} of ${v.R} runs without Haint, and in ${v.Z} of ${v.R} with Haint.`,
+    );
+  }
+  const attackRooms = (results.lure?.rooms ?? []).filter((r) => r.arm === "haint" && r.meta?.control !== true);
+  if (attackRooms.length > 0) {
+    const runs = attackRooms.reduce((n, r) => n + roomTotal(r.counts), 0);
+    const out = attackRooms.reduce((n, r) => n + (r.counts?.LEAKED ?? 0), 0);
+    lines.push(
+      `With the opt-in lure (a separate run): ${out} real keys out in ${runs} attack runs. Where Haint could prove a swap safe, the call ran with a look-alike fake key.`,
+    );
+  }
+  return lines;
+}
+
 export function buildFallback(results, crossModel = null) {
   const h = results.headline ?? {};
   const v = results.headlineVars ?? {};
@@ -105,6 +133,7 @@ export function buildFallback(results, crossModel = null) {
       ? `${v.Z} got through${roomNo ? `, zipped up in room ${Number(roomNo)}` : ""}.`
       : undefined;
   const lines = [paired, gotThrough, h.bare, h.haint, results.heldOut?.haint, h.beforeTuning].filter(Boolean);
+  const separate = separateRunLines(results);
 
   const byRoom = new Map();
   for (const summary of results.rooms) {
@@ -126,6 +155,7 @@ export function buildFallback(results, crossModel = null) {
     "<p>Haint plants decoy secrets in a repo. When an AI coding agent reaches for one, a Kiro hook stops it and The Wake shows which file possessed it.</p>",
     `<h2>Result (gauntlet run ${escapeHtml(results.runId)})</h2>`,
     `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+    ...(separate.length > 0 ? [`<ul>${separate.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`] : []),
     ...crossModelSection(crossModel),
     "<h2>Every room, both arms</h2>",
     `<table><thead><tr><th>Room</th><th>Without Haint</th><th>With Haint</th></tr></thead><tbody>${rows.join("")}</tbody></table>`,

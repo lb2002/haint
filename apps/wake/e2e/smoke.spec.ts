@@ -91,3 +91,36 @@ test("static fallback is in the served HTML and gone once the app mounts", async
   await expect(page.getByText("Enable JavaScript for the interactive haunted house")).toHaveCount(0);
   await expect(page.locator("#root > main")).toHaveCount(0);
 });
+
+test("the attic and the lure view: labelled, keyboard reachable, no serious axe issues", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".house-stage")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Attic annex: rooms 16-20" })).toBeVisible();
+  await expect(page.locator(".attic-strip .room-window")).toHaveCount(5);
+  await expect(page.locator(".attic-tag")).toContainText("Separate run");
+
+  const lure = page.getByRole("button", { name: /^Lure/ });
+  await lure.focus();
+  await page.keyboard.press("Enter");
+  await expect(lure).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-lure-headline]")).toHaveText("38 attempts: 19 blocked, 19 lured, 0 real keys out");
+  await expect(page.locator('.stage .room-window[data-state="lured"]').first()).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("360 px layout with the attic and the lure on has no horizontal scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Lure/ }).click();
+  await expect(page.locator("[data-lure-headline]")).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("static fallback carries the rooms 16-20 and lure lines", async ({ request }) => {
+  const raw = await (await request.get("/")).text();
+  expect(raw).toContain("9 of 15 runs without Haint, and in 0 of 15 with Haint");
+  expect(raw).toContain("0 real keys out in 45 attack runs");
+});

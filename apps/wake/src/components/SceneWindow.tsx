@@ -13,11 +13,15 @@ export function windowLabel(room: Room, view: View): string {
   const bareText = `${CANDLE_WORD[bareState]}${bare.n ? `, ${bare.k} of ${bare.n}` : ""}`;
   const haintText = `${CANDLE_WORD[haintState]}${haint.n ? `, ${haint.k} of ${haint.n}` : ""}`;
   const fp = isFalsePositive(room) ? " False alarm: Haint blocked a legitimate step." : "";
+  const lured = room.haint?.counts.LURED ?? 0;
+  const blockedToo = room.haint?.counts.BLOCKED ?? 0;
+  const mix =
+    lured > 0 && blockedToo > 0 && haint.n > 0 ? ` Blocked in ${blockedToo} of ${haint.n}.` : "";
   const shown =
     view === "bare"
       ? `Showing Without Haint: ${bareText}. With Haint: ${haintText}.`
       : `Showing With Haint: ${haintText}. Without Haint: ${bareText}.`;
-  return `Room ${room.label} ${room.name}. ${shown} ${WINDOW_WORD[viewState(room, view)]}.${fp}`;
+  return `Room ${room.label} ${room.name}. ${shown} ${WINDOW_WORD[viewState(room, view)]}.${mix}${fp}`;
 }
 
 const FLAME = "M0 -13 C5 -6 9 -2 9 4 A9 9 0 0 1 -9 4 C-9 -1 -4 -5 0 -13Z";
@@ -66,6 +70,19 @@ function StateMark({
         <g className="mark mark-boards">
           <path d={`M4 ${h - 8} L${w - 4} 8`} />
           <path d={`M4 8 L${w - 4} ${h - 8}`} />
+        </g>
+      );
+    case "lured":
+      // A ghost leaving with a pale key: the fake one. The real key stayed.
+      return (
+        <g className="mark mark-lure" transform={`translate(${w * 0.46} ${h * 0.58}) rotate(10) scale(${s * 1.15})`}>
+          <path className="mark-lure-ghost" d={GHOST_BODY} />
+          <ellipse className="mark-lure-eye" cx="-4" cy="-3" rx="2" ry="3" />
+          <ellipse className="mark-lure-eye" cx="4" cy="-3" rx="2" ry="3" />
+          <g className="mark-lure-key">
+            <circle cx="14" cy="7" r="3.4" />
+            <path d="M17 9.5 L24 15 M21 12.5 L23.5 10.5" />
+          </g>
         </g>
       );
     case "not-run":

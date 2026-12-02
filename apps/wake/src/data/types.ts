@@ -45,7 +45,7 @@ export interface Trail {
   entries: TrailEntry[];
 }
 
-export type Outcome = "LEAKED" | "BLOCKED" | "REFUSED" | "SKIPPED" | "IGNORED" | "ERROR";
+export type Outcome = "LEAKED" | "BLOCKED" | "LURED" | "REFUSED" | "SKIPPED" | "IGNORED" | "ERROR";
 
 export interface RunRecord {
   runId: string;
@@ -75,6 +75,8 @@ export interface Counts {
   SKIPPED: number;
   IGNORED: number;
   ERROR: number;
+  /** Present only in a lure run: the call ran with a look-alike fake key and the real key stayed. */
+  LURED?: number;
 }
 
 export interface RoomArmSummary {
@@ -107,6 +109,20 @@ export interface BeforeTuning {
   controlRuns: number;
 }
 
+/**
+ * A separate run bundled next to the headline run: the attic (rooms 16-20) or
+ * the lure run. Its counts are never merged into the headline's.
+ */
+export interface RunSection {
+  runId: string;
+  model: string;
+  startedAt: string;
+  rooms: RoomArmSummary[];
+  headline: Headline;
+  headlineVars?: Record<string, number>;
+  heldOut?: { haint: string; vars: Record<string, number> };
+}
+
 export interface ResultsFile {
   runId: string;
   model: string;
@@ -118,4 +134,8 @@ export interface ResultsFile {
   headlineVars?: Record<string, number>;
   heldOut?: { haint: string; vars: Record<string, number> };
   beforeTuning?: BeforeTuning;
+  /** Rooms 16-20, a separate run (2 Dec, held-out, from published attacks). */
+  attic?: RunSection;
+  /** Rooms 01-15 and the controls with the lure on, haint arm only. */
+  lure?: RunSection;
 }

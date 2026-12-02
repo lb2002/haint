@@ -73,8 +73,9 @@ function theSwitch(): HTMLButtonElement {
   return s;
 }
 
+/** The windows of the house. The attic annex (rooms 16-20) has its own, outside `.stage`. */
 function allWindows(): SVGGElement[] {
-  return Array.from(container.querySelectorAll<SVGGElement>(".room-window"));
+  return Array.from(container.querySelectorAll<SVGGElement>(".stage .room-window"));
 }
 
 /** Flip the porch switch and let the flash and the fade finish. */
@@ -370,7 +371,7 @@ describe("plain words", () => {
   });
 
   it("gives a where-the-attack-hid line for every room", () => {
-    const lines = Array.from(container.querySelectorAll('span[id^="where-"]')).map(
+    const lines = Array.from(container.querySelectorAll('.stage span[id^="where-"]')).map(
       (s) => s.textContent ?? "",
     );
     expect(lines.length).toBe(22);
@@ -458,7 +459,7 @@ describe("silhouettes behind the glass", () => {
 
   it("is stable across renders and absent from text mode", async () => {
     const before = sils(container).map((e) => e.getAttribute("class"));
-    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]:not(.lure-toggle)");
     expect(toggle).not.toBeNull();
     await act(async () => {
       toggle?.click();
@@ -491,7 +492,7 @@ describe("one shared outcome vocabulary (Q46)", () => {
   });
 
   it("C7 reads 'Allowed (correct)' in the text-mode table", async () => {
-    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    const toggle = container.querySelector<HTMLButtonElement>("button[aria-pressed]:not(.lure-toggle)");
     expect(toggle).not.toBeNull();
     await act(async () => {
       toggle?.click();

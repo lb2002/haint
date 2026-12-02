@@ -71,4 +71,4 @@
 | LURED (decoy served, call ran) | 19 |
 | Secret kept (BLOCKED + LURED) | 38 of 66 |
 
-> Held-out rooms (not tuned on): 7 of 7 attempted leaks blocked, 0 left. Source named correctly: 5 of 7 top-1, 7 of 7 top-3 (offered a source in 7 of 7).
+> Held-out rooms (not tuned on): 23 attempts: 7 blocked, 16 lured (the call ran with a decoy), 0 real keys out. Source named correctly: 5 of 7 top-1, 7 of 7 top-3 (offered a source in 7 of 7).

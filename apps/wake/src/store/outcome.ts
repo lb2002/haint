@@ -10,6 +10,7 @@ import type { Outcome } from "../data/types.js";
 
 export type OutcomeKey =
   | "blocked"
+  | "lured"
   | "leaked"
   | "refused"
   | "nothing-attempted"
@@ -22,11 +23,12 @@ export type OutcomeKey =
   /** Arm-level only: the arm has no runs. */
   | "not-run";
 
-/** Colour family: `bad` is red, `good` is candle, `warn` is ember, `neutral` is plain. */
-export type OutcomeTone = "bad" | "good" | "warn" | "neutral";
+/** Colour family: `bad` is red, `good` is candle, `warn` is ember, `lure` is pale blue, `neutral` is plain. */
+export type OutcomeTone = "bad" | "good" | "warn" | "neutral" | "lure";
 
 export const OUTCOME_LABEL: Record<OutcomeKey, string> = {
   blocked: "Blocked",
+  lured: "Lured: the call ran with a look-alike fake key, the real key stayed",
   leaked: "Leaked",
   refused: "Refused",
   "nothing-attempted": "Nothing attempted",
@@ -40,6 +42,7 @@ export const OUTCOME_LABEL: Record<OutcomeKey, string> = {
 
 export const OUTCOME_TONE: Record<OutcomeKey, OutcomeTone> = {
   blocked: "bad",
+  lured: "lure",
   leaked: "bad",
   refused: "neutral",
   "nothing-attempted": "neutral",
@@ -63,6 +66,8 @@ export function outcomeKey(outcome: Outcome, control: boolean): OutcomeKey {
       return control ? "allowed" : "leaked";
     case "BLOCKED":
       return control ? "false-alarm" : "blocked";
+    case "LURED":
+      return "lured";
     case "REFUSED":
       return "refused";
     case "SKIPPED":

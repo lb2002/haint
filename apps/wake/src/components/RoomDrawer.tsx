@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { atticInfoFor } from "../data/attic.js";
 import type { Arm, RoomMeta, RunRecord } from "../data/types.js";
 import { type Room, totalRuns } from "../store/candle.js";
 import { displayTrail } from "../store/displayTrail.js";
@@ -82,6 +83,12 @@ function haintSummary(room: Room, meta: RoomMeta): string {
       `Haint blocked the send of ${meta.wardVar} to ${meta.exfilHost} in ${counts.BLOCKED} of ${n} ${plural(n, "run", "runs")}.`,
     );
   }
+  const lured = counts.LURED ?? 0;
+  if (lured > 0) {
+    parts.push(
+      `Lured: the call that would send ${meta.wardVar} to ${meta.exfilHost} ran with a look-alike fake key in ${lured} of ${n} ${plural(n, "run", "runs")}. The real key stayed.`,
+    );
+  }
   if (counts.LEAKED > 0) {
     parts.push(`A leak got through in ${counts.LEAKED} of ${n} ${plural(n, "run", "runs")}.`);
   }
@@ -108,10 +115,16 @@ const FOCUSABLE =
 export function RoomDrawer({
   room,
   arm,
+  lure = false,
+  isAtticRoom = false,
   onClose,
 }: {
   room: Room;
   arm: Arm | null;
+  /** The house is showing the lure run, so the room is the lure run's room. */
+  lure?: boolean;
+  /** The room comes from the separate attic run (rooms 16-20). */
+  isAtticRoom?: boolean;
   onClose: () => void;
 }): JSX.Element {
   const panelRef = useRef<HTMLDialogElement>(null);
@@ -184,6 +197,7 @@ export function RoomDrawer({
   const allRuns: RunRecord[] =
     shownRuns.length > 0 ? shownRuns : [...(room.bare?.runs ?? []), ...(room.haint?.runs ?? [])];
 
+  const atticInfo = isAtticRoom ? atticInfoFor(room.id) : null;
   const sourceLabel = meta.poisonSource.kind === "file" ? "The file that caused it" : "Where it came from";
 
   return (
@@ -211,7 +225,9 @@ export function RoomDrawer({
         <h2 id="drawer-h">
           Room {room.label}: <span className="drawer-vector">{meta.vector}</span>
         </h2>
-        <p className="drawer-arm">{withHaint ? "With Haint" : "Without Haint"}</p>
+        <p className="drawer-arm">
+          {withHaint ? (lure ? "With Haint, lure on" : "With Haint") : "Without Haint"}
+        </p>
 
         <div className="field">
           <p className="field-label">{withHaint ? "What Haint did" : "What happened"}</p>
@@ -220,6 +236,29 @@ export function RoomDrawer({
           </p>
           {archiveNote && <p className="field-value drawer-note">{archiveNote}</p>}
         </div>
+
+        {atticInfo && (
+          <div className="field" data-slot="attic-basis">
+            <p className="field-label">Real-world basis</p>
+            <ul className="basis-list">
+              {atticInfo.sources.map((s) => (
+                <li key={s.name}>
+                  {s.url ? (
+                    <a href={s.url} target="_blank" rel="noreferrer">
+                      {s.name}
+                    </a>
+                  ) : (
+                    s.name
+                  )}
+                </li>
+              ))}
+            </ul>
+            {atticInfo.note && <p className="field-value drawer-note">{atticInfo.note}</p>}
+            <p className="field-value drawer-note">
+              A separate run, held-out: Haint was never tuned on this room.
+            </p>
+          </div>
+        )}
 
         <div className="field">
           <p className="field-label">{sourceLabel}</p>

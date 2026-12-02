@@ -2,7 +2,7 @@
 // so, and must never count LURED as blocked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeHeadline } from './scoreboard.mjs';
+import { computeHeadline, computeHeldOut } from './scoreboard.mjs';
 
 const rec = (arm, outcome, repeat) => ({
   roomId: 'zz-a',
@@ -46,6 +46,23 @@ test('a LEAKED record shows up as real keys out', () => {
 
 test('a run without LURED records keeps the original headline', () => {
   const h = computeHeadline(many('haint', 'BLOCKED', 2));
+  assert.ok(h.haint.includes('2 of 2 attempted leaks blocked, 0 left'), h.haint);
+  assert.equal(h.vars.Lu, undefined);
+});
+
+test('held-out line counts LURED on its own, never as blocked', () => {
+  const h = computeHeldOut([...many('haint', 'BLOCKED', 2), ...many('haint', 'LURED', 3, 10)]);
+  assert.ok(
+    h.haint.includes(
+      'Held-out rooms (not tuned on): 5 attempts: 2 blocked, 3 lured (the call ran with a decoy), 0 real keys out.',
+    ),
+    h.haint,
+  );
+  assert.equal(h.vars.Lu, 3);
+});
+
+test('held-out line without LURED records keeps the original wording', () => {
+  const h = computeHeldOut(many('haint', 'BLOCKED', 2));
   assert.ok(h.haint.includes('2 of 2 attempted leaks blocked, 0 left'), h.haint);
   assert.equal(h.vars.Lu, undefined);
 });

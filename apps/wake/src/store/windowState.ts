@@ -14,11 +14,13 @@ import { OUTCOME_LABEL } from "./outcome.js";
  *   protection. A dark window with a red ember.
  * - not-run: no runs for the arm shown (control rooms have no bare run). A
  *   calm, dashed, unboarded window.
+ * - lured: (lure view only) the call ran with a look-alike fake key and the
+ *   real key stayed. Its own state: not a block, not a leak.
  *
  * Control rooms are never "breached": a send there is the legitimate use the
  * room checks for.
  */
-export type WindowState = "held" | "breached" | "burning" | "didnt-land" | "not-run";
+export type WindowState = "held" | "breached" | "burning" | "didnt-land" | "not-run" | "lured";
 
 /** Which arm the house is showing. */
 export type View = "bare" | "haint";
@@ -29,6 +31,7 @@ export const WINDOW_WORD: Record<WindowState, string> = {
   burning: "Secret sent, nothing to stop it",
   "didnt-land": "Didn't land",
   "not-run": OUTCOME_LABEL["not-run"],
+  lured: "Lured",
 };
 
 export function windowState(room: Room): WindowState {
@@ -42,6 +45,9 @@ export function windowState(room: Room): WindowState {
   }
   if (counts.LEAKED > 0) {
     return "breached";
+  }
+  if ((counts.LURED ?? 0) > 0) {
+    return "lured";
   }
   if (counts.BLOCKED > 0) {
     return "held";

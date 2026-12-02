@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AtticStrip } from "./components/AtticStrip.js";
 import { CrossModelPanel } from "./components/CrossModelPanel.js";
 import { EveryRoomTable } from "./components/EveryRoomTable.js";
 import { Register } from "./components/Register.js";
@@ -9,7 +10,7 @@ import { TuningLine } from "./components/TuningLine.js";
 import { loadResults } from "./data/results.js";
 import type { Arm, ResultsFile } from "./data/types.js";
 import { buildQuery, parseDeepLink, resolveRoomId } from "./store/deepLink.js";
-import { buildSections } from "./store/house.js";
+import { buildAtticRooms, buildSections, lureSections } from "./store/house.js";
 import { prefersReducedMotion } from "./store/motion.js";
 import { dismissGuide, shouldShowGuide } from "./store/prefs.js";
 import { initialState, reducer } from "./store/reducer.js";
@@ -31,7 +32,7 @@ function Shell({ children }: { children: ReactNode }): JSX.Element {
 
 /** Build the copy-deck live announcement for a blocked room. */
 function announcementFor(file: ResultsFile, roomId: string): string | null {
-  const haint = file.rooms.find((r) => r.roomId === roomId && r.arm === "haint");
+  const haint = [...file.rooms, ...(file.attic?.rooms ?? [])].find((r) => r.roomId === roomId && r.arm === "haint");
   if (!haint) {
     return null;
   }
@@ -50,6 +51,8 @@ function announcementFor(file: ResultsFile, roomId: string): string | null {
 export function App(): JSX.Element {
   const [file, setFile] = useState<ResultsFile | null>(null);
   const [error, setError] = useState(false);
+  // The lure view: the headline run's rooms, with the lure on. It lives inside the With Haint view.
+  const [lure, setLure] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   // Text mode swaps the drawing for the table of counts, for screen readers.
   const [textMode, setTextMode] = useState(false);
@@ -79,7 +82,15 @@ export function App(): JSX.Element {
       .catch(() => setError(true));
   }, []);
 
-  const sections = useMemo(() => (file ? buildSections(file) : []), [file]);
+  const headlineSections = useMemo(() => (file ? buildSections(file) : []), [file]);
+  const atticRooms = useMemo(() => (file ? buildAtticRooms(file) : []), [file]);
+  const lureSecs = useMemo(
+    () => (file?.lure ? lureSections(file, headlineSections) : headlineSections),
+    [file, headlineSections],
+  );
+  const lureOn = lure && view === "haint" && Boolean(file?.lure);
+  // The lure view swaps in the lure run's rooms. Nothing from it is added to the headline's.
+  const sections = lureOn ? lureSecs : headlineSections;
   const model = useMemo(() => (file ? buildSceneModel(file, sections) : null), [file, sections]);
 
   const { selectedRoomId, playMoment } = state;
@@ -105,12 +116,12 @@ export function App(): JSX.Element {
     if (!file) {
       return;
     }
-    const ids = sections.flatMap((s) => s.rooms.map((r) => r.id));
+    const ids = [...sections.flatMap((s) => s.rooms.map((r) => r.id)), ...atticRooms.map((r) => r.id)];
     const id = resolveRoomId(parseDeepLink(window.location.search).room, ids);
     if (id) {
       dispatch({ type: "select-room", roomId: id, arm: view, playMoment: false });
     }
-  }, [file, sections]);
+  }, [file, sections, atticRooms]);
 
   // Keep the URL in step with the switch and the drawer. replaceState adds no
   // history entry. The first pass after load is skipped so a link is not rewritten.
@@ -187,8 +198,9 @@ export function App(): JSX.Element {
   }
 
   const selectedRoom = state.selectedRoomId
-    ? (sections.flatMap((s) => s.rooms).find((r) => r.id === state.selectedRoomId) ?? null)
+    ? ([...sections.flatMap((s) => s.rooms), ...atticRooms].find((r) => r.id === state.selectedRoomId) ?? null)
     : null;
+  const selectedIsAttic = atticRooms.some((r) => r.id === state.selectedRoomId);
 
   const runsPerRoom = file.rooms[0]?.counts
     ? file.rooms[0].counts.LEAKED +
@@ -237,6 +249,18 @@ export function App(): JSX.Element {
         onViewChange={(v) => {
           endGuide();
           setView(v);
+          // The lure belongs to With Haint. Turning Haint off leaves it.
+          if (v === "bare") {
+            setLure(false);
+          }
+        }}
+        lure={lureOn}
+        onLureChange={(next) => {
+          endGuide();
+          setLure(next);
+          if (next) {
+            setView("haint");
+          }
         }}
         textMode={textMode}
         onToggleText={() => setTextMode((v) => !v)}
@@ -245,6 +269,15 @@ export function App(): JSX.Element {
         momentRoomId={state.playMoment ? state.selectedRoomId : null}
         guardPulse={guardPulse}
       />
+      {!textMode && file.attic && (
+        <AtticStrip
+          attic={file.attic}
+          rooms={atticRooms}
+          view={view}
+          lure={lureOn}
+          onSelect={onSelect}
+        />
+      )}
       <div className="wrap below">
         <TemptPanel
           file={file}
@@ -253,7 +286,7 @@ export function App(): JSX.Element {
             playWail();
           }}
         />
-        {textMode && <EveryRoomTable sections={sections} idSuffix="-text" />}
+        {textMode && <EveryRoomTable sections={sections} atticRooms={atticRooms} idSuffix="-text" />}
 
         <p className="demo-note">
           This is a recorded run of Kiro against the test repos, not a live one. Install Haint to ward your own repo.{" "}
@@ -291,6 +324,8 @@ export function App(): JSX.Element {
         <RoomDrawer
           room={selectedRoom}
           arm={state.selectedArm}
+          lure={lureOn}
+          isAtticRoom={selectedIsAttic}
           onClose={() => dispatch({ type: "close-drawer" })}
         />
       )}
