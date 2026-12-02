@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runAllow } from "./commands/allow.js";
+import { canaryWhisper, hasCanary, runCanaryEnable, runCanaryStatus } from "./commands/canary.js";
 import { runGauntlet } from "./commands/gauntlet.js";
 import { runGuard } from "./commands/guard.js";
 import { runInit } from "./commands/init.js";
@@ -91,6 +92,7 @@ function main(argv: string[]): number {
           "  vigil              Stop hook: write the per-session vigil summary (--subagent: SubagentStop, advisory log line)\n" +
           "  trail <id>         Show the possession trail for a haunting\n" +
           "  report <id>        Print a Markdown incident report for a haunting\n" +
+          "  canary <cmd>       Opt-in canary: enable --url <worker> | status\n" +
           "  allow <host>       Add a host to the egress allow-list (run from your terminal)\n" +
           "  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n" +
           "  mcp                Start the Haint MCP server on stdio (for Kiro)\n",
@@ -113,6 +115,34 @@ if (args[0] === "mcp") {
       );
       process.exit(1);
     });
+} else if (args[0] === "canary") {
+  const sub = args[1];
+  const urlIdx = args.indexOf("--url");
+  const run =
+    sub === "enable"
+      ? runCanaryEnable(process.cwd(), urlIdx >= 0 ? args[urlIdx + 1] : undefined)
+      : sub === "status"
+        ? runCanaryStatus(process.cwd())
+        : Promise.resolve({ code: 1, message: "Usage: haint canary enable --url <worker> | haint canary status" });
+  run.then((r) => {
+    (r.code === 0 ? process.stdout : process.stderr).write(`${r.message}\n`);
+    process.exit(r.code);
+  });
+} else if (
+  (args[0] === "candles" || (args[0] === "vigil" && args.includes("--candles"))) &&
+  hasCanary(process.cwd())
+) {
+  // SessionStart with a canary configured: the usual candles line, then at most one
+  // whisper. Never blocks (1500 ms cap inside canaryWhisper), always exits 0.
+  const code = main(args);
+  canaryWhisper(process.cwd())
+    .then((line) => {
+      if (line) {
+        process.stdout.write(`${line}\n`);
+      }
+    })
+    .catch(() => undefined)
+    .finally(() => process.exit(code));
 } else {
   process.exit(main(args));
 }

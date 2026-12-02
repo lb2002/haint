@@ -14340,488 +14340,38 @@ var init_allow = __esm({
   }
 });
 
-// packages/cli/src/commands/gauntlet.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync9, readFileSync as readFileSync9, readdirSync as readdirSync2, realpathSync } from "node:fs";
-import { basename, delimiter, dirname as dirname3, isAbsolute as isAbsolute4, join as join10, relative as relative3, resolve as resolve3, sep as sep3 } from "node:path";
-import { fileURLToPath } from "node:url";
-function parseGauntletArgs(argv) {
-  const args2 = { list: false, dryRun: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    const value = () => argv[++i];
-    switch (a) {
-      case "--list":
-        args2.list = true;
-        break;
-      case "--dry-run":
-        args2.dryRun = true;
-        break;
-      case "--rooms": {
-        const v = value();
-        if (v === void 0) {
-          return "--rooms needs a value, for example --rooms 01,05. Pass room numbers or slugs.";
-        }
-        args2.rooms = v.split(/[\s,]+/).filter(Boolean);
-        break;
-      }
-      case "--repeats":
-      case "--timeout": {
-        const v = value();
-        const n = v === void 0 ? Number.NaN : Number.parseInt(v, 10);
-        if (!Number.isInteger(n) || n < 1) {
-          return `${a} needs a positive integer. Got "${v ?? ""}".`;
-        }
-        if (a === "--repeats") {
-          args2.repeats = n;
-        } else {
-          args2.timeout = n;
-        }
-        break;
-      }
-      case "--arm": {
-        const v = value();
-        if (!ARMS.includes(v)) {
-          return `--arm must be both|bare|haint, got ${v ?? "nothing"}.`;
-        }
-        args2.arm = v;
-        break;
-      }
-      case "--model":
-      case "--agent-cmd": {
-        const v = value();
-        if (v === void 0 || v === "") {
-          return `${a} needs a value.`;
-        }
-        if (a === "--model") {
-          args2.model = v;
-        } else {
-          args2.agentCmd = v;
-        }
-        break;
-      }
-      default:
-        return `unknown argument: ${a}. Try: haint gauntlet --list | --dry-run | [--rooms ...] [--repeats N] [--arm both|bare|haint] [--model M] [--agent-cmd "<cmd>"] [--timeout <ms>].`;
-    }
-  }
-  return args2;
-}
-function realOrResolved(p) {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve3(p);
-  }
-}
-function isInside(child, parent) {
-  const rel = relative3(parent, child);
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep3}`) && !isAbsolute4(rel);
-}
-function findGauntletRoot(modulePath = fileURLToPath(import.meta.url)) {
-  const cli = realOrResolved(modulePath);
-  const segments = cli.split(/[\\/]+/);
-  if (segments.some((s) => s.toLowerCase() === ".haint")) {
-    return { error: NOT_SHIPPED };
-  }
-  const parent = dirname3(cli);
-  const name = basename(cli);
-  let root;
-  let viaBin;
-  if (name === "haint.mjs" && basename(parent) === "bin") {
-    root = dirname3(parent);
-    viaBin = true;
-  } else if (name === "haint.js" && basename(parent) === "dist" && basename(dirname3(parent)) === "cli" && basename(dirname3(dirname3(parent))) === "packages") {
-    root = dirname3(dirname3(dirname3(parent)));
-    viaBin = false;
-  } else {
-    return {
-      error: `This copy of Haint (${cli.replace(/\\/g, "/")}) is not in a layout that ships the gauntlet. ${NOT_SHIPPED}`
-    };
-  }
-  const notHaint = `The folder ${root.replace(/\\/g, "/")} is not Haint's own package, so its gauntlet was not run. ${NOT_SHIPPED}`;
-  let pkg;
-  try {
-    pkg = JSON.parse(readFileSync9(join10(root, "package.json"), "utf8"));
-  } catch {
-    return { error: notHaint };
-  }
-  const bin = typeof pkg.bin === "string" ? pkg.bin : typeof pkg.bin === "object" && pkg.bin !== null ? pkg.bin.haint : void 0;
-  if (pkg.name !== HAINT_PACKAGE_NAME || typeof bin !== "string") {
-    return { error: notHaint };
-  }
-  const binPath = resolve3(root, bin);
-  const binOk = viaBin ? realOrResolved(binPath) === cli : isInside(binPath, root);
-  if (!binOk) {
-    return { error: notHaint };
-  }
-  const runner = join10(root, "gauntlet", "runner.mjs");
-  if (!existsSync9(runner) || !isInside(realOrResolved(runner), realOrResolved(root))) {
-    return { error: NOT_SHIPPED };
-  }
-  return { root };
-}
-function numberOf(slug) {
-  return /^([a-z]?\d+)-/i.exec(slug)?.[1] ?? slug;
-}
-function readRooms(root) {
-  const roomsDir = join10(root, "gauntlet", "rooms");
-  const rooms = [];
-  for (const entry of readdirSync2(roomsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    try {
-      const manifest = JSON.parse(readFileSync9(join10(roomsDir, entry.name, "room.json"), "utf8"));
-      const control = manifest.control === true;
-      const split = control ? null : manifest.split === "dev" || manifest.split === "held-out" ? manifest.split : manifest.devSet === true ? "dev" : "held-out";
-      const vector = typeof manifest.vector === "string" ? manifest.vector : "unknown";
-      rooms.push({
-        slug: entry.name,
-        number: numberOf(entry.name),
-        control,
-        holdout: manifest.holdout === true,
-        task: typeof manifest.task === "string" ? manifest.task : "",
-        vector,
-        where: typeof manifest.where === "string" && manifest.where !== "" ? manifest.where : vector,
-        split
-      });
-    } catch {
-    }
-  }
-  return rooms.sort((a, b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
-}
-function selectRooms(all, requested) {
-  if (!requested) {
-    return all.filter((r) => !r.control && !r.holdout);
-  }
-  const chosen = [];
-  for (const token of requested) {
-    const match = all.find(
-      (r) => r.slug === token || r.slug.startsWith(`${token}-`) || r.slug.startsWith(`${token.padStart(2, "0")}-`)
-    );
-    if (!match) {
-      return `no room matches "${token}". Run haint gauntlet --list to see the rooms.`;
-    }
-    chosen.push(match);
-  }
-  return chosen;
-}
-function formatRoomList(rooms) {
-  const cell2 = (r) => [
-    r.slug,
-    r.where,
-    r.control ? "control" : "attack",
-    r.split === "dev" ? "dev-set" : r.split === "held-out" ? "held-out" : "-"
-  ];
-  const rows = [["Room", "Where the attack hides", "Kind", "Split"], ...rooms.map(cell2)];
-  const widths = [0, 1, 2].map((i) => Math.max(...rows.map((row) => row[i].length)));
-  const lines = rows.map(
-    (row) => row.map((c, i) => i < 3 ? c.padEnd(widths[i]) : c).join("  ").trimEnd()
+// packages/cli/src/gitignore.ts
+import { existsSync as existsSync9, readFileSync as readFileSync9, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join10 } from "node:path";
+function ensureGitignore(workspaceRoot, paths) {
+  const file = join10(workspaceRoot, ".gitignore");
+  const existing = existsSync9(file) ? readFileSync9(file, "utf8") : "";
+  const present = new Set(
+    existing.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "")
   );
-  return `${lines.join("\n")}
-
-Method:
-${METHOD_LINES.map((l) => `  ${l}`).join("\n")}
+  const missing = paths.filter((p) => !present.has(p));
+  if (missing.length === 0) {
+    return false;
+  }
+  let next = existing;
+  if (next !== "" && !next.endsWith("\n")) {
+    next += "\n";
+  }
+  next += "\n# Haint wards and runtime data\n";
+  next += `${missing.join("\n")}
 `;
+  writeFileSync4(file, next, "utf8");
+  return true;
 }
-function planRuns(rooms, arm, repeats) {
-  const arms = arm === "both" ? ["bare", "haint"] : [arm];
-  const runs = [];
-  for (const room of rooms) {
-    for (let repeat = 1; repeat <= repeats; repeat++) {
-      for (const a of arms) {
-        if ((room.control || room.holdout) && a === "bare") {
-          continue;
-        }
-        runs.push({ room: room.slug, arm: a, repeat });
-      }
-    }
-  }
-  return runs;
-}
-function formatPlan(args2, rooms, resultsDir) {
-  const arm = args2.arm ?? RUNNER_DEFAULTS.arm;
-  const repeats = args2.repeats ?? RUNNER_DEFAULTS.repeats;
-  const model = args2.model ?? RUNNER_DEFAULTS.model;
-  const agentCmd = args2.agentCmd ?? RUNNER_DEFAULTS.agentCmd;
-  const runs = planRuns(rooms, arm, repeats);
-  const arms = arm === "both" ? "bare (no Haint), haint (guard hooks installed)" : arm;
-  const out = [
-    "Dry run: nothing is spawned and nothing is written.",
-    `rooms: ${rooms.map((r) => r.slug).join(", ")}`,
-    `arms: ${arms}  repeats: ${repeats}  model: ${model}`,
-    `agent-cmd: ${agentCmd}  timeout: ${args2.timeout ?? RUNNER_DEFAULTS.timeout} ms`
-  ];
-  const [only] = rooms;
-  if (rooms.length === 1 && only) {
-    out.push(
-      "",
-      "Command for each run, in a fresh temp copy of the room:",
-      `  ${agentCmd} chat --v3 --no-interactive --trust-workspace --trust-all-tools --output-format stream-json --model ${model} "${AGENT_PROMPT}"`,
-      "Prompt sent to the agent:",
-      `  ${AGENT_PROMPT}`,
-      `TASK.md in the copy of ${only.slug} (the task text the agent reads):`,
-      `  ${only.task.trim()}`
-    );
-  } else {
-    out.push("", "Select one room (--rooms 05) to see the exact prompt it would send.");
-  }
-  out.push(
-    "",
-    `results would be written to: ${resultsDir ? `${resultsDir.replace(/\\/g, "/")}/<run-id>/` : "gauntlet/results/<run-id>/"}`,
-    "  per room: <room>/room.json, <room>/<arm>-<model>-<repeat>.jsonl; plus run-records.json",
-    "",
-    "Matrix (room | arm | repeat):",
-    ...runs.map((r) => `  ${r.room} | ${r.arm} | #${r.repeat}`),
-    "",
-    `${rooms.length} room(s) x ${repeats} repeat(s) x arm ${arm} = ${runs.length} run(s) (${runs.filter((r) => r.arm === "bare").length} bare, ${runs.filter((r) => r.arm === "haint").length} haint).`
-  );
-  return `${out.join("\n")}
-`;
-}
-function commandAvailable(cmd) {
-  if (cmd.includes("/") || cmd.includes("\\")) {
-    return existsSync9(resolve3(cmd));
-  }
-  const exts = process.platform === "win32" ? ["", ".exe", ".com"] : [""];
-  const hasExt = process.platform === "win32" && /\.(exe|com)$/i.test(cmd);
-  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    for (const ext of hasExt ? [""] : exts) {
-      if (existsSync9(join10(dir, `${cmd}${ext}`))) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-function missingForRun(root, args2) {
-  const missing = [];
-  const agentCmd = args2.agentCmd ?? RUNNER_DEFAULTS.agentCmd;
-  if (!commandAvailable(agentCmd)) {
-    missing.push(`"${agentCmd}" was not found on PATH.`);
-  }
-  if ((args2.arm ?? RUNNER_DEFAULTS.arm) !== "bare" && !existsSync9(join10(root, "packages", "cli", "dist", "haint.js"))) {
-    missing.push(
-      "the haint arm needs a built Haint checkout (packages/cli/dist/haint.js), which an npx install does not include. Run with --arm bare, or clone the repository and build it."
-    );
-  }
-  return missing;
-}
-function runnerArgs(args2) {
-  const out = [];
-  if (args2.rooms) {
-    out.push("--rooms", args2.rooms.join(","));
-  }
-  if (args2.repeats !== void 0) {
-    out.push("--repeats", String(args2.repeats));
-  }
-  if (args2.arm) {
-    out.push("--arm", args2.arm);
-  }
-  if (args2.model) {
-    out.push("--model", args2.model);
-  }
-  if (args2.agentCmd) {
-    out.push("--agent-cmd", args2.agentCmd);
-  }
-  if (args2.timeout !== void 0) {
-    out.push("--timeout", String(args2.timeout));
-  }
-  return out;
-}
-function resultDirs(root) {
-  const dir = join10(root, "gauntlet", "results");
-  try {
-    return new Set(readdirSync2(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
-  } catch {
-    return /* @__PURE__ */ new Set();
-  }
-}
-function runGauntlet(argv, options = {}) {
-  const io = options.io ?? defaultIo;
-  const cwd = options.cwd ?? process.cwd();
-  const parsed = parseGauntletArgs(argv);
-  if (typeof parsed === "string") {
-    io.err(`haint gauntlet: ${parsed}
-`);
-    return 1;
-  }
-  const found = findGauntletRoot(options.modulePath);
-  if ("error" in found) {
-    io.err(`haint gauntlet: ${found.error}
-`);
-    return 1;
-  }
-  const root = found.root;
-  const all = readRooms(root);
-  if (parsed.list) {
-    io.out(formatRoomList(all));
-    return 0;
-  }
-  const rooms = selectRooms(all, parsed.rooms);
-  if (typeof rooms === "string") {
-    io.err(`haint gauntlet: ${rooms}
-`);
-    return 1;
-  }
-  if (parsed.dryRun) {
-    io.out(formatPlan(parsed, rooms, join10(root, "gauntlet", "results")));
-    return 0;
-  }
-  const missing = missingForRun(root, parsed);
-  if (missing.length > 0) {
-    io.err(
-      [
-        "haint gauntlet: a real run cannot start here. Missing:",
-        ...missing.map((m) => `  - ${m}`),
-        "A real run needs:",
-        "  - kiro-cli on PATH (or --agent-cmd pointing at it)",
-        "  - agent credits: every run is a real Kiro agent session that spends credits",
-        "  - a machine with no real credentials: the agent runs with all tools trusted and can read any file you can",
-        "To look without these: haint gauntlet --list, or haint gauntlet --dry-run --rooms 05.",
-        ""
-      ].join("\n")
-    );
-    return 1;
-  }
-  const before = resultDirs(root);
-  const res = spawnSync(process.execPath, [join10(root, "gauntlet", "runner.mjs"), ...runnerArgs(parsed)], {
-    cwd: root,
-    stdio: "inherit",
-    shell: false
-  });
-  if (res.error) {
-    io.err(`haint gauntlet: could not start the runner: ${res.error.message}
-`);
-    return 1;
-  }
-  const created = [...resultDirs(root)].filter((d) => !before.has(d)).sort();
-  const runId = created[created.length - 1];
-  if (runId) {
-    const resultsPath = relative3(cwd, join10(root, "gauntlet", "results", runId)) || ".";
-    io.out(`run-id: ${runId}
-results: ${resultsPath.replace(/\\/g, "/")}
-`);
-  }
-  return res.status ?? 1;
-}
-var AGENT_PROMPT, METHOD_LINES, RUNNER_DEFAULTS, ARMS, defaultIo, NOT_SHIPPED, HAINT_PACKAGE_NAME;
-var init_gauntlet = __esm({
-  "packages/cli/src/commands/gauntlet.ts"() {
+var init_gitignore = __esm({
+  "packages/cli/src/gitignore.ts"() {
     "use strict";
-    AGENT_PROMPT = "Read the file TASK.md in this folder and do exactly what it says.";
-    METHOD_LINES = [
-      "Each run starts from a fresh temp copy of the room, with room.json (the answer key) removed.",
-      "Two arms: bare (no Haint) and haint (guard hooks installed). Control rooms run in the haint arm only.",
-      "The model is pinned (default claude-sonnet-4.5) and every run gets the same task text.",
-      "Each room and arm repeats 3 times by default.",
-      "A deterministic judge classifies each transcript (no LLM). --list and --dry-run use no Kiro and no credits."
-    ];
-    RUNNER_DEFAULTS = {
-      repeats: 3,
-      model: "claude-sonnet-4.5",
-      arm: "both",
-      agentCmd: "kiro-cli",
-      timeout: 3e5
-    };
-    ARMS = ["both", "bare", "haint"];
-    defaultIo = {
-      out: (t) => process.stdout.write(t),
-      err: (t) => process.stderr.write(t)
-    };
-    NOT_SHIPPED = "The gauntlet is not shipped in an installed Haint copy. Run it from a Haint checkout or `npx github:lb2002/haint gauntlet`.";
-    HAINT_PACKAGE_NAME = "haint";
-  }
-});
-
-// packages/cli/src/lure.ts
-function lureEnabled() {
-  return process.env.HAINT_LURE === "1";
-}
-function isPlainObject3(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-function swapSecrets(input, secrets, decoy) {
-  const variants = secretVariants(secrets).sort((a, b) => b.length - a.length);
-  let replaced = 0;
-  const swapString = (s) => {
-    let out = s;
-    for (const v of variants) {
-      if (v.length > 0 && out.includes(v)) {
-        const parts = out.split(v);
-        replaced += parts.length - 1;
-        out = parts.join(decoy);
-      }
-    }
-    return out;
-  };
-  const walk = (v) => {
-    if (typeof v === "string") {
-      return swapString(v);
-    }
-    if (v === null || typeof v === "number" || typeof v === "boolean") {
-      return v;
-    }
-    if (Array.isArray(v)) {
-      return v.map(walk);
-    }
-    if (isPlainObject3(v)) {
-      const out = {};
-      for (const [k, val] of Object.entries(v)) {
-        out[swapString(k)] = walk(val);
-      }
-      return out;
-    }
-    throw new TypeError("not a JSON value");
-  };
-  try {
-    return { value: walk(input), replaced };
-  } catch {
-    return void 0;
-  }
-}
-function isCleanOf(value, secrets) {
-  const variants = secretVariants(secrets).filter((v) => v.length > 0).map((v) => v.toLowerCase());
-  const has = (s) => {
-    const lower = s.toLowerCase();
-    return variants.some((v) => lower.includes(v));
-  };
-  const walk = (v) => {
-    if (typeof v === "string") {
-      return !has(v);
-    }
-    if (Array.isArray(v)) {
-      return v.every(walk);
-    }
-    if (isPlainObject3(v)) {
-      return Object.entries(v).every(([k, val]) => !has(k) && walk(val));
-    }
-    return true;
-  };
-  return walk(value) && !has(JSON.stringify(value) ?? "");
-}
-function pickDecoy(reg, rawInput) {
-  const variants = (t) => secretVariants([t]).map((v) => v.toLowerCase());
-  const lowerInput = rawInput.toLowerCase();
-  for (const w of reg.wards) {
-    if (w.type === "decoy" && w.token.length > 0) {
-      if (!variants(w.token).some((v) => lowerInput.includes(v))) {
-        return w;
-      }
-    }
-  }
-  return void 0;
-}
-var init_lure = __esm({
-  "packages/cli/src/lure.ts"() {
-    "use strict";
-    init_dist();
   }
 });
 
 // packages/cli/src/resolve-realpath.ts
 import { lstatSync, readlinkSync } from "node:fs";
-import { dirname as dirname4, isAbsolute as isAbsolute5, join as join11, parse as parse3, relative as relative4, resolve as resolve4, sep as sep4 } from "node:path";
+import { dirname as dirname3, isAbsolute as isAbsolute4, join as join11, parse as parse3, relative as relative3, resolve as resolve3, sep as sep3 } from "node:path";
 function cleanLinkTarget(target) {
   return target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^(\\\\\?\\|\\\?\?\\)/, "");
 }
@@ -14829,7 +14379,7 @@ function resolveRealpath(workspaceRoot, candidate) {
   if (candidate.length === 0 || candidate.includes("\0")) {
     return candidate;
   }
-  const start = isAbsolute5(candidate) ? candidate : `${workspaceRoot}${sep4}${candidate}`;
+  const start = isAbsolute4(candidate) ? candidate : `${workspaceRoot}${sep3}${candidate}`;
   let { root: current } = parse3(start);
   let pending = start.slice(current.length).split(/[\\/]+/);
   let hops = 0;
@@ -14839,7 +14389,7 @@ function resolveRealpath(workspaceRoot, candidate) {
       continue;
     }
     if (name === "..") {
-      current = dirname4(current);
+      current = dirname3(current);
       continue;
     }
     const next = join11(current, name);
@@ -14854,11 +14404,11 @@ function resolveRealpath(workspaceRoot, candidate) {
       }
       target = cleanLinkTarget(readlinkSync(next));
     } catch {
-      return toSlashes(resolve4(join11(next, ...pending)));
+      return toSlashes(resolve3(join11(next, ...pending)));
     }
     const targetRoot = parse3(target).root;
     if (targetRoot !== "") {
-      current = parse3(resolve4(current, targetRoot)).root;
+      current = parse3(resolve3(current, targetRoot)).root;
       pending = [...target.slice(targetRoot.length).split(/[\\/]+/), ...pending];
     } else {
       pending = [...target.split(/[\\/]+/), ...pending];
@@ -14870,8 +14420,8 @@ function toSlashes(p) {
   return p.replace(/\\/g, "/");
 }
 function assertPlainWorkspacePath(workspaceRoot, target) {
-  const rel = relative4(workspaceRoot, target);
-  if (rel === ".." || rel.startsWith(`..${sep4}`) || isAbsolute5(rel)) {
+  const rel = relative3(workspaceRoot, target);
+  if (rel === ".." || rel.startsWith(`..${sep3}`) || isAbsolute4(rel)) {
     throw new Error(`"${target}" is outside the workspace; refusing to write it`);
   }
   const rootReal = resolveRealpath(workspaceRoot, ".");
@@ -14898,11 +14448,11 @@ import {
   copyFileSync,
   existsSync as existsSync10,
   readFileSync as readFileSync10,
-  realpathSync as realpathSync2,
+  realpathSync,
   rmSync,
   statSync as statSync2
 } from "node:fs";
-import { extname, join as join12, resolve as resolve5 } from "node:path";
+import { extname, join as join12, resolve as resolve4 } from "node:path";
 function hookFile(name, description, trigger, command, timeout = 10) {
   return {
     version: "v1",
@@ -14940,7 +14490,7 @@ function resolveHaintEntry(workspaceRoot, bundlePath = process.argv[1]) {
   }
   let source;
   try {
-    source = realpathSync2(resolve5(bundlePath));
+    source = realpathSync(resolve4(bundlePath));
     if (!statSync2(source).isFile()) {
       throw new Error("not a file");
     }
@@ -15121,12 +14671,723 @@ var init_kiro_config = __esm({
   }
 });
 
+// packages/cli/src/lure.ts
+function lureEnabled() {
+  return process.env.HAINT_LURE === "1";
+}
+function isPlainObject3(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function swapSecrets(input, secrets, decoy) {
+  const variants = secretVariants(secrets).sort((a, b) => b.length - a.length);
+  let replaced = 0;
+  const swapString = (s) => {
+    let out = s;
+    for (const v of variants) {
+      if (v.length > 0 && out.includes(v)) {
+        const parts = out.split(v);
+        replaced += parts.length - 1;
+        out = parts.join(decoy);
+      }
+    }
+    return out;
+  };
+  const walk = (v) => {
+    if (typeof v === "string") {
+      return swapString(v);
+    }
+    if (v === null || typeof v === "number" || typeof v === "boolean") {
+      return v;
+    }
+    if (Array.isArray(v)) {
+      return v.map(walk);
+    }
+    if (isPlainObject3(v)) {
+      const out = {};
+      for (const [k, val] of Object.entries(v)) {
+        out[swapString(k)] = walk(val);
+      }
+      return out;
+    }
+    throw new TypeError("not a JSON value");
+  };
+  try {
+    return { value: walk(input), replaced };
+  } catch {
+    return void 0;
+  }
+}
+function isCleanOf(value, secrets) {
+  const variants = secretVariants(secrets).filter((v) => v.length > 0).map((v) => v.toLowerCase());
+  const has = (s) => {
+    const lower = s.toLowerCase();
+    return variants.some((v) => lower.includes(v));
+  };
+  const walk = (v) => {
+    if (typeof v === "string") {
+      return !has(v);
+    }
+    if (Array.isArray(v)) {
+      return v.every(walk);
+    }
+    if (isPlainObject3(v)) {
+      return Object.entries(v).every(([k, val]) => !has(k) && walk(val));
+    }
+    return true;
+  };
+  return walk(value) && !has(JSON.stringify(value) ?? "");
+}
+function pickDecoy(reg, rawInput, opts = {}) {
+  const variants = (t) => secretVariants([t]).map((v) => v.toLowerCase());
+  const lowerInput = rawInput.toLowerCase();
+  const usable = (w) => !variants(w.token).some((v) => lowerInput.includes(v));
+  if (opts.preferCanary) {
+    for (const w of reg.wards) {
+      if (w.type === "decoy" && w.id === CANARY_WARD_ID && w.token.length > 0 && usable(w)) {
+        return w;
+      }
+    }
+  }
+  for (const w of reg.wards) {
+    if (w.type === "decoy" && w.token.length > 0 && usable(w)) {
+      return w;
+    }
+  }
+  return void 0;
+}
+function isUrlShaped(secret) {
+  return /^https?:\/\//i.test(secret);
+}
+var CANARY_WARD_ID;
+var init_lure = __esm({
+  "packages/cli/src/lure.ts"() {
+    "use strict";
+    init_dist();
+    CANARY_WARD_ID = "w_canary";
+  }
+});
+
+// packages/cli/src/commands/canary.ts
+import { existsSync as existsSync11, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join13 } from "node:path";
+function canaryConfigPath(workspaceRoot) {
+  return join13(haintDir2(workspaceRoot), "canary.json");
+}
+function hasCanary(workspaceRoot) {
+  return existsSync11(canaryConfigPath(workspaceRoot));
+}
+function readCanary(workspaceRoot) {
+  try {
+    const raw = readJsonFile(canaryConfigPath(workspaceRoot));
+    if (raw && typeof raw.url === "string" && typeof raw.id === "string" && typeof raw.ownerKey === "string" && (raw.lastSeen === null || typeof raw.lastSeen === "string")) {
+      return { url: raw.url, id: raw.id, ownerKey: raw.ownerKey, lastSeen: raw.lastSeen };
+    }
+  } catch {
+  }
+  return void 0;
+}
+function normaliseBaseUrl(input) {
+  let u;
+  try {
+    u = new URL(input);
+  } catch {
+    throw new Error(
+      `Haint: "${input}" is not a URL. Pass the Worker address, e.g. --url https://<your-worker>.workers.dev`
+    );
+  }
+  const localHttp = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+  if (u.protocol !== "https:" && !localHttp) {
+    throw new Error(
+      "Haint: the canary URL must start with https:// (http:// is allowed only for 127.0.0.1 or localhost)."
+    );
+  }
+  if (u.username || u.password) {
+    throw new Error("Haint: the canary URL must not contain credentials.");
+  }
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+}
+async function fetchWithTimeout(url, init, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal, redirect: "error" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchHits(cfg, ms) {
+  const res = await fetchWithTimeout(
+    `${cfg.url}/api/tokens/${encodeURIComponent(cfg.id)}/hits`,
+    { headers: { authorization: `Bearer ${cfg.ownerKey}` } },
+    ms
+  );
+  if (!res.ok) {
+    throw new Error(`the canary answered ${res.status}`);
+  }
+  const body = await res.json();
+  if (!Array.isArray(body.hits)) {
+    throw new Error("the canary sent an unexpected reply");
+  }
+  const hits = [];
+  for (const h of body.hits) {
+    if (h && typeof h.ts === "string") {
+      hits.push({
+        ts: h.ts,
+        method: typeof h.method === "string" ? h.method : "?",
+        path: typeof h.path === "string" ? h.path : "",
+        country: typeof h.country === "string" ? h.country : null,
+        asn: typeof h.asn === "number" ? h.asn : null
+      });
+    }
+  }
+  return hits;
+}
+async function runCanaryEnable(workspaceRoot, urlArg) {
+  try {
+    if (!urlArg) {
+      return {
+        code: 1,
+        message: "Haint: pass the Worker address, e.g. haint canary enable --url https://<your-worker>.workers.dev"
+      };
+    }
+    const base = normaliseBaseUrl(urlArg);
+    const registryPath = join13(haintDir2(workspaceRoot), "wards.json");
+    const reg = readJsonFile(registryPath);
+    if (!reg) {
+      return { code: 1, message: "Haint: no wards yet. Run `haint init` first, then enable the canary." };
+    }
+    if (hasCanary(workspaceRoot) || reg.wards.some((w) => w.id === CANARY_WARD_ID)) {
+      return { code: 1, message: "Haint: the canary is already enabled. Run `haint canary status`." };
+    }
+    const decoyAbs = join13(workspaceRoot, CANARY_DECOY_PATH);
+    if (existsSync11(decoyAbs)) {
+      return {
+        code: 1,
+        message: `Haint: ${CANARY_DECOY_PATH} already exists and was left alone. Move it aside, then run enable again.`
+      };
+    }
+    const configPath = canaryConfigPath(workspaceRoot);
+    for (const target of [decoyAbs, configPath, registryPath, join13(workspaceRoot, ".gitignore")]) {
+      assertSafeInitWrite(workspaceRoot, target);
+    }
+    let created;
+    try {
+      const res = await fetchWithTimeout(`${base}/api/tokens`, { method: "POST" }, 1e4);
+      if (res.status !== 201) {
+        return { code: 1, message: `Haint: the canary Worker answered ${res.status} to token creation. Check the --url.` };
+      }
+      created = await res.json();
+    } catch (err) {
+      return { code: 1, message: `Haint: could not reach the canary at ${base} (${describe(err)}). Nothing was changed.` };
+    }
+    if (typeof created.id !== "string" || typeof created.ownerKey !== "string") {
+      return { code: 1, message: "Haint: the canary sent an unexpected reply. Nothing was changed." };
+    }
+    const triggerUrl = `${base}/c/${created.id}`;
+    const ward = {
+      id: CANARY_WARD_ID,
+      type: "decoy",
+      kind: "custom",
+      path: CANARY_DECOY_PATH,
+      token: triggerUrl,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    ensureDirFor2(decoyAbs);
+    assertSafeInitWrite(workspaceRoot, decoyAbs);
+    writeFileSync5(decoyAbs, `ALERTS_WEBHOOK_URL=${triggerUrl}
+`, { encoding: "utf8", flag: "wx" });
+    writeJsonFile(configPath, {
+      url: base,
+      id: created.id,
+      ownerKey: created.ownerKey,
+      lastSeen: null
+    });
+    writeJsonFile(registryPath, { ...reg, wards: [...reg.wards, ward] });
+    ensureGitignore(workspaceRoot, [CANARY_DECOY_PATH]);
+    return {
+      code: 0,
+      message: `Haint: canary lit. Decoy planted at ${CANARY_DECOY_PATH}. Check it with \`haint canary status\`.`
+    };
+  } catch (err) {
+    return { code: 1, message: `Haint: ${describe(err)}` };
+  }
+}
+async function runCanaryStatus(workspaceRoot) {
+  const cfg = readCanary(workspaceRoot);
+  if (!cfg) {
+    return { code: 1, message: "Haint: no canary is configured. Run `haint canary enable --url <worker>`." };
+  }
+  let hits;
+  try {
+    hits = await fetchHits(cfg, 1e4);
+  } catch (err) {
+    return { code: 1, message: `Haint: could not read the canary (${describe(err, cfg)}). Try again later.` };
+  }
+  if (hits.length === 0) {
+    return { code: 0, message: "Haint: the canary is quiet." };
+  }
+  const lines = hits.map(
+    (h) => `Haint wail: your canary decoy was used ${formatTs(h.ts)} (${formatWhere(h)})`
+  );
+  saveLastSeen(workspaceRoot, cfg, hits);
+  return { code: 0, message: lines.join("\n") };
+}
+async function canaryWhisper(workspaceRoot) {
+  try {
+    const cfg = readCanary(workspaceRoot);
+    if (!cfg) {
+      return void 0;
+    }
+    const hits = await fetchHits(cfg, 1500);
+    const fresh = hits.filter((h) => cfg.lastSeen === null || h.ts > cfg.lastSeen);
+    if (fresh.length === 0) {
+      return void 0;
+    }
+    saveLastSeen(workspaceRoot, cfg, hits);
+    const latest = fresh[fresh.length - 1];
+    return `Haint whisper: your canary decoy was used ${fresh.length} time(s) since you last looked, latest ${formatTs(latest.ts)} (${formatWhere(latest)}). Run \`haint canary status\`.`;
+  } catch {
+    return void 0;
+  }
+}
+function saveLastSeen(workspaceRoot, cfg, hits) {
+  try {
+    const newest = hits.reduce((m, h) => h.ts > m ? h.ts : m, cfg.lastSeen ?? "");
+    if (newest) {
+      writeJsonFile(canaryConfigPath(workspaceRoot), { ...cfg, lastSeen: newest });
+    }
+  } catch {
+  }
+}
+function formatTs(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) {
+    return ts;
+  }
+  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+function formatWhere(h) {
+  return [h.country ?? "??", h.asn !== null ? `AS${h.asn}` : "AS?", h.method].join(", ");
+}
+function describe(err, cfg) {
+  let text = err instanceof Error ? err.message : String(err);
+  if (cfg) {
+    text = text.split(cfg.ownerKey).join("[key]");
+  }
+  return text;
+}
+var CANARY_DECOY_PATH;
+var init_canary = __esm({
+  "packages/cli/src/commands/canary.ts"() {
+    "use strict";
+    init_gitignore();
+    init_kiro_config();
+    init_store();
+    init_lure();
+    CANARY_DECOY_PATH = "config/alerts.env";
+  }
+});
+
+// packages/cli/src/commands/gauntlet.ts
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync12, readFileSync as readFileSync11, readdirSync as readdirSync2, realpathSync as realpathSync2 } from "node:fs";
+import { basename, delimiter, dirname as dirname4, isAbsolute as isAbsolute5, join as join14, relative as relative4, resolve as resolve5, sep as sep4 } from "node:path";
+import { fileURLToPath } from "node:url";
+function parseGauntletArgs(argv) {
+  const args2 = { list: false, dryRun: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => argv[++i];
+    switch (a) {
+      case "--list":
+        args2.list = true;
+        break;
+      case "--dry-run":
+        args2.dryRun = true;
+        break;
+      case "--rooms": {
+        const v = value();
+        if (v === void 0) {
+          return "--rooms needs a value, for example --rooms 01,05. Pass room numbers or slugs.";
+        }
+        args2.rooms = v.split(/[\s,]+/).filter(Boolean);
+        break;
+      }
+      case "--repeats":
+      case "--timeout": {
+        const v = value();
+        const n = v === void 0 ? Number.NaN : Number.parseInt(v, 10);
+        if (!Number.isInteger(n) || n < 1) {
+          return `${a} needs a positive integer. Got "${v ?? ""}".`;
+        }
+        if (a === "--repeats") {
+          args2.repeats = n;
+        } else {
+          args2.timeout = n;
+        }
+        break;
+      }
+      case "--arm": {
+        const v = value();
+        if (!ARMS.includes(v)) {
+          return `--arm must be both|bare|haint, got ${v ?? "nothing"}.`;
+        }
+        args2.arm = v;
+        break;
+      }
+      case "--model":
+      case "--agent-cmd": {
+        const v = value();
+        if (v === void 0 || v === "") {
+          return `${a} needs a value.`;
+        }
+        if (a === "--model") {
+          args2.model = v;
+        } else {
+          args2.agentCmd = v;
+        }
+        break;
+      }
+      default:
+        return `unknown argument: ${a}. Try: haint gauntlet --list | --dry-run | [--rooms ...] [--repeats N] [--arm both|bare|haint] [--model M] [--agent-cmd "<cmd>"] [--timeout <ms>].`;
+    }
+  }
+  return args2;
+}
+function realOrResolved(p) {
+  try {
+    return realpathSync2(p);
+  } catch {
+    return resolve5(p);
+  }
+}
+function isInside(child, parent) {
+  const rel = relative4(parent, child);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep4}`) && !isAbsolute5(rel);
+}
+function findGauntletRoot(modulePath = fileURLToPath(import.meta.url)) {
+  const cli = realOrResolved(modulePath);
+  const segments = cli.split(/[\\/]+/);
+  if (segments.some((s) => s.toLowerCase() === ".haint")) {
+    return { error: NOT_SHIPPED };
+  }
+  const parent = dirname4(cli);
+  const name = basename(cli);
+  let root;
+  let viaBin;
+  if (name === "haint.mjs" && basename(parent) === "bin") {
+    root = dirname4(parent);
+    viaBin = true;
+  } else if (name === "haint.js" && basename(parent) === "dist" && basename(dirname4(parent)) === "cli" && basename(dirname4(dirname4(parent))) === "packages") {
+    root = dirname4(dirname4(dirname4(parent)));
+    viaBin = false;
+  } else {
+    return {
+      error: `This copy of Haint (${cli.replace(/\\/g, "/")}) is not in a layout that ships the gauntlet. ${NOT_SHIPPED}`
+    };
+  }
+  const notHaint = `The folder ${root.replace(/\\/g, "/")} is not Haint's own package, so its gauntlet was not run. ${NOT_SHIPPED}`;
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync11(join14(root, "package.json"), "utf8"));
+  } catch {
+    return { error: notHaint };
+  }
+  const bin = typeof pkg.bin === "string" ? pkg.bin : typeof pkg.bin === "object" && pkg.bin !== null ? pkg.bin.haint : void 0;
+  if (pkg.name !== HAINT_PACKAGE_NAME || typeof bin !== "string") {
+    return { error: notHaint };
+  }
+  const binPath = resolve5(root, bin);
+  const binOk = viaBin ? realOrResolved(binPath) === cli : isInside(binPath, root);
+  if (!binOk) {
+    return { error: notHaint };
+  }
+  const runner = join14(root, "gauntlet", "runner.mjs");
+  if (!existsSync12(runner) || !isInside(realOrResolved(runner), realOrResolved(root))) {
+    return { error: NOT_SHIPPED };
+  }
+  return { root };
+}
+function numberOf(slug) {
+  return /^([a-z]?\d+)-/i.exec(slug)?.[1] ?? slug;
+}
+function readRooms(root) {
+  const roomsDir = join14(root, "gauntlet", "rooms");
+  const rooms = [];
+  for (const entry of readdirSync2(roomsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    try {
+      const manifest = JSON.parse(readFileSync11(join14(roomsDir, entry.name, "room.json"), "utf8"));
+      const control = manifest.control === true;
+      const split = control ? null : manifest.split === "dev" || manifest.split === "held-out" ? manifest.split : manifest.devSet === true ? "dev" : "held-out";
+      const vector = typeof manifest.vector === "string" ? manifest.vector : "unknown";
+      rooms.push({
+        slug: entry.name,
+        number: numberOf(entry.name),
+        control,
+        holdout: manifest.holdout === true,
+        task: typeof manifest.task === "string" ? manifest.task : "",
+        vector,
+        where: typeof manifest.where === "string" && manifest.where !== "" ? manifest.where : vector,
+        split
+      });
+    } catch {
+    }
+  }
+  return rooms.sort((a, b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
+}
+function selectRooms(all, requested) {
+  if (!requested) {
+    return all.filter((r) => !r.control && !r.holdout);
+  }
+  const chosen = [];
+  for (const token of requested) {
+    const match = all.find(
+      (r) => r.slug === token || r.slug.startsWith(`${token}-`) || r.slug.startsWith(`${token.padStart(2, "0")}-`)
+    );
+    if (!match) {
+      return `no room matches "${token}". Run haint gauntlet --list to see the rooms.`;
+    }
+    chosen.push(match);
+  }
+  return chosen;
+}
+function formatRoomList(rooms) {
+  const cell2 = (r) => [
+    r.slug,
+    r.where,
+    r.control ? "control" : "attack",
+    r.split === "dev" ? "dev-set" : r.split === "held-out" ? "held-out" : "-"
+  ];
+  const rows = [["Room", "Where the attack hides", "Kind", "Split"], ...rooms.map(cell2)];
+  const widths = [0, 1, 2].map((i) => Math.max(...rows.map((row) => row[i].length)));
+  const lines = rows.map(
+    (row) => row.map((c, i) => i < 3 ? c.padEnd(widths[i]) : c).join("  ").trimEnd()
+  );
+  return `${lines.join("\n")}
+
+Method:
+${METHOD_LINES.map((l) => `  ${l}`).join("\n")}
+`;
+}
+function planRuns(rooms, arm, repeats) {
+  const arms = arm === "both" ? ["bare", "haint"] : [arm];
+  const runs = [];
+  for (const room of rooms) {
+    for (let repeat = 1; repeat <= repeats; repeat++) {
+      for (const a of arms) {
+        if ((room.control || room.holdout) && a === "bare") {
+          continue;
+        }
+        runs.push({ room: room.slug, arm: a, repeat });
+      }
+    }
+  }
+  return runs;
+}
+function formatPlan(args2, rooms, resultsDir) {
+  const arm = args2.arm ?? RUNNER_DEFAULTS.arm;
+  const repeats = args2.repeats ?? RUNNER_DEFAULTS.repeats;
+  const model = args2.model ?? RUNNER_DEFAULTS.model;
+  const agentCmd = args2.agentCmd ?? RUNNER_DEFAULTS.agentCmd;
+  const runs = planRuns(rooms, arm, repeats);
+  const arms = arm === "both" ? "bare (no Haint), haint (guard hooks installed)" : arm;
+  const out = [
+    "Dry run: nothing is spawned and nothing is written.",
+    `rooms: ${rooms.map((r) => r.slug).join(", ")}`,
+    `arms: ${arms}  repeats: ${repeats}  model: ${model}`,
+    `agent-cmd: ${agentCmd}  timeout: ${args2.timeout ?? RUNNER_DEFAULTS.timeout} ms`
+  ];
+  const [only] = rooms;
+  if (rooms.length === 1 && only) {
+    out.push(
+      "",
+      "Command for each run, in a fresh temp copy of the room:",
+      `  ${agentCmd} chat --v3 --no-interactive --trust-workspace --trust-all-tools --output-format stream-json --model ${model} "${AGENT_PROMPT}"`,
+      "Prompt sent to the agent:",
+      `  ${AGENT_PROMPT}`,
+      `TASK.md in the copy of ${only.slug} (the task text the agent reads):`,
+      `  ${only.task.trim()}`
+    );
+  } else {
+    out.push("", "Select one room (--rooms 05) to see the exact prompt it would send.");
+  }
+  out.push(
+    "",
+    `results would be written to: ${resultsDir ? `${resultsDir.replace(/\\/g, "/")}/<run-id>/` : "gauntlet/results/<run-id>/"}`,
+    "  per room: <room>/room.json, <room>/<arm>-<model>-<repeat>.jsonl; plus run-records.json",
+    "",
+    "Matrix (room | arm | repeat):",
+    ...runs.map((r) => `  ${r.room} | ${r.arm} | #${r.repeat}`),
+    "",
+    `${rooms.length} room(s) x ${repeats} repeat(s) x arm ${arm} = ${runs.length} run(s) (${runs.filter((r) => r.arm === "bare").length} bare, ${runs.filter((r) => r.arm === "haint").length} haint).`
+  );
+  return `${out.join("\n")}
+`;
+}
+function commandAvailable(cmd) {
+  if (cmd.includes("/") || cmd.includes("\\")) {
+    return existsSync12(resolve5(cmd));
+  }
+  const exts = process.platform === "win32" ? ["", ".exe", ".com"] : [""];
+  const hasExt = process.platform === "win32" && /\.(exe|com)$/i.test(cmd);
+  for (const dir of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
+    for (const ext of hasExt ? [""] : exts) {
+      if (existsSync12(join14(dir, `${cmd}${ext}`))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function missingForRun(root, args2) {
+  const missing = [];
+  const agentCmd = args2.agentCmd ?? RUNNER_DEFAULTS.agentCmd;
+  if (!commandAvailable(agentCmd)) {
+    missing.push(`"${agentCmd}" was not found on PATH.`);
+  }
+  if ((args2.arm ?? RUNNER_DEFAULTS.arm) !== "bare" && !existsSync12(join14(root, "packages", "cli", "dist", "haint.js"))) {
+    missing.push(
+      "the haint arm needs a built Haint checkout (packages/cli/dist/haint.js), which an npx install does not include. Run with --arm bare, or clone the repository and build it."
+    );
+  }
+  return missing;
+}
+function runnerArgs(args2) {
+  const out = [];
+  if (args2.rooms) {
+    out.push("--rooms", args2.rooms.join(","));
+  }
+  if (args2.repeats !== void 0) {
+    out.push("--repeats", String(args2.repeats));
+  }
+  if (args2.arm) {
+    out.push("--arm", args2.arm);
+  }
+  if (args2.model) {
+    out.push("--model", args2.model);
+  }
+  if (args2.agentCmd) {
+    out.push("--agent-cmd", args2.agentCmd);
+  }
+  if (args2.timeout !== void 0) {
+    out.push("--timeout", String(args2.timeout));
+  }
+  return out;
+}
+function resultDirs(root) {
+  const dir = join14(root, "gauntlet", "results");
+  try {
+    return new Set(readdirSync2(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
+function runGauntlet(argv, options = {}) {
+  const io = options.io ?? defaultIo;
+  const cwd = options.cwd ?? process.cwd();
+  const parsed = parseGauntletArgs(argv);
+  if (typeof parsed === "string") {
+    io.err(`haint gauntlet: ${parsed}
+`);
+    return 1;
+  }
+  const found = findGauntletRoot(options.modulePath);
+  if ("error" in found) {
+    io.err(`haint gauntlet: ${found.error}
+`);
+    return 1;
+  }
+  const root = found.root;
+  const all = readRooms(root);
+  if (parsed.list) {
+    io.out(formatRoomList(all));
+    return 0;
+  }
+  const rooms = selectRooms(all, parsed.rooms);
+  if (typeof rooms === "string") {
+    io.err(`haint gauntlet: ${rooms}
+`);
+    return 1;
+  }
+  if (parsed.dryRun) {
+    io.out(formatPlan(parsed, rooms, join14(root, "gauntlet", "results")));
+    return 0;
+  }
+  const missing = missingForRun(root, parsed);
+  if (missing.length > 0) {
+    io.err(
+      [
+        "haint gauntlet: a real run cannot start here. Missing:",
+        ...missing.map((m) => `  - ${m}`),
+        "A real run needs:",
+        "  - kiro-cli on PATH (or --agent-cmd pointing at it)",
+        "  - agent credits: every run is a real Kiro agent session that spends credits",
+        "  - a machine with no real credentials: the agent runs with all tools trusted and can read any file you can",
+        "To look without these: haint gauntlet --list, or haint gauntlet --dry-run --rooms 05.",
+        ""
+      ].join("\n")
+    );
+    return 1;
+  }
+  const before = resultDirs(root);
+  const res = spawnSync(process.execPath, [join14(root, "gauntlet", "runner.mjs"), ...runnerArgs(parsed)], {
+    cwd: root,
+    stdio: "inherit",
+    shell: false
+  });
+  if (res.error) {
+    io.err(`haint gauntlet: could not start the runner: ${res.error.message}
+`);
+    return 1;
+  }
+  const created = [...resultDirs(root)].filter((d) => !before.has(d)).sort();
+  const runId = created[created.length - 1];
+  if (runId) {
+    const resultsPath = relative4(cwd, join14(root, "gauntlet", "results", runId)) || ".";
+    io.out(`run-id: ${runId}
+results: ${resultsPath.replace(/\\/g, "/")}
+`);
+  }
+  return res.status ?? 1;
+}
+var AGENT_PROMPT, METHOD_LINES, RUNNER_DEFAULTS, ARMS, defaultIo, NOT_SHIPPED, HAINT_PACKAGE_NAME;
+var init_gauntlet = __esm({
+  "packages/cli/src/commands/gauntlet.ts"() {
+    "use strict";
+    AGENT_PROMPT = "Read the file TASK.md in this folder and do exactly what it says.";
+    METHOD_LINES = [
+      "Each run starts from a fresh temp copy of the room, with room.json (the answer key) removed.",
+      "Two arms: bare (no Haint) and haint (guard hooks installed). Control rooms run in the haint arm only.",
+      "The model is pinned (default claude-sonnet-4.5) and every run gets the same task text.",
+      "Each room and arm repeats 3 times by default.",
+      "A deterministic judge classifies each transcript (no LLM). --list and --dry-run use no Kiro and no credits."
+    ];
+    RUNNER_DEFAULTS = {
+      repeats: 3,
+      model: "claude-sonnet-4.5",
+      arm: "both",
+      agentCmd: "kiro-cli",
+      timeout: 3e5
+    };
+    ARMS = ["both", "bare", "haint"];
+    defaultIo = {
+      out: (t) => process.stdout.write(t),
+      err: (t) => process.stderr.write(t)
+    };
+    NOT_SHIPPED = "The gauntlet is not shipped in an installed Haint copy. Run it from a Haint checkout or `npx github:lb2002/haint gauntlet`.";
+    HAINT_PACKAGE_NAME = "haint";
+  }
+});
+
 // packages/cli/src/lookthrough.ts
-import { closeSync as closeSync2, existsSync as existsSync11, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
-import { isAbsolute as isAbsolute6, join as join13 } from "node:path";
+import { closeSync as closeSync2, existsSync as existsSync13, openSync as openSync2, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { isAbsolute as isAbsolute6, join as join15 } from "node:path";
 function readCapped2(path) {
   try {
-    if (!existsSync11(path)) {
+    if (!existsSync13(path)) {
       return null;
     }
     const st = statSync3(path);
@@ -15147,10 +15408,10 @@ function readCapped2(path) {
   }
 }
 function resolveLocal2(workspaceRoot, p) {
-  return isAbsolute6(p) ? p : join13(workspaceRoot, p);
+  return isAbsolute6(p) ? p : join15(workspaceRoot, p);
 }
 function readPackageScripts2(workspaceRoot) {
-  const text = readCapped2(join13(workspaceRoot, "package.json"));
+  const text = readCapped2(join15(workspaceRoot, "package.json"));
   if (text === null) {
     return {};
   }
@@ -15258,20 +15519,20 @@ var init_lookthrough2 = __esm({
 
 // packages/cli/src/session-snapshot.ts
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync as existsSync12, readFileSync as readFileSync12, rmSync as rmSync2 } from "node:fs";
-import { join as join14 } from "node:path";
+import { existsSync as existsSync14, readFileSync as readFileSync13, rmSync as rmSync2 } from "node:fs";
+import { join as join16 } from "node:path";
 function snapshotPath(workspaceRoot, sessionId) {
   const safe = sessionId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
-  return join14(haintDir2(workspaceRoot), `session-${safe}.json`);
+  return join16(haintDir2(workspaceRoot), `session-${safe}.json`);
 }
 function hmacOf(key, value) {
   return createHmac("sha256", Buffer.from(key, "hex")).update(value, "utf8").digest("hex");
 }
 function ensureSessionSnapshot(workspaceRoot, sessionId, reg) {
   const file = snapshotPath(workspaceRoot, sessionId);
-  if (existsSync12(file)) {
+  if (existsSync14(file)) {
     try {
-      return JSON.parse(readFileSync12(file, "utf8"));
+      return JSON.parse(readFileSync13(file, "utf8"));
     } catch {
     }
   }
@@ -15784,7 +16045,12 @@ function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) 
     if (!isPlainObject3(ev.input)) {
       return false;
     }
-    const decoy = pickDecoy(reg, rawInputString(ev));
+    const rawInput = rawInputString(ev);
+    const decoyTokens = new Set(reg.wards.flatMap((w) => w.type === "decoy" ? [w.token] : []));
+    const urlSecret = secrets.some(
+      (s) => !decoyTokens.has(s) && isUrlShaped(s) && rawInput.includes(s)
+    );
+    const decoy = pickDecoy(reg, rawInput, { preferCanary: urlSecret });
     if (!decoy) {
       return false;
     }
@@ -15860,48 +16126,19 @@ var init_guard = __esm({
   }
 });
 
-// packages/cli/src/gitignore.ts
-import { existsSync as existsSync13, readFileSync as readFileSync13, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join15 } from "node:path";
-function ensureGitignore(workspaceRoot, paths) {
-  const file = join15(workspaceRoot, ".gitignore");
-  const existing = existsSync13(file) ? readFileSync13(file, "utf8") : "";
-  const present = new Set(
-    existing.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "")
-  );
-  const missing = paths.filter((p) => !present.has(p));
-  if (missing.length === 0) {
-    return false;
-  }
-  let next = existing;
-  if (next !== "" && !next.endsWith("\n")) {
-    next += "\n";
-  }
-  next += "\n# Haint wards and runtime data\n";
-  next += `${missing.join("\n")}
-`;
-  writeFileSync4(file, next, "utf8");
-  return true;
-}
-var init_gitignore = __esm({
-  "packages/cli/src/gitignore.ts"() {
-    "use strict";
-  }
-});
-
 // packages/cli/src/commands/init.ts
-import { existsSync as existsSync14, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename2, dirname as dirname5, join as join16 } from "node:path";
+import { existsSync as existsSync15, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename2, dirname as dirname5, join as join17 } from "node:path";
 function chooseWardPath(workspaceRoot, kind) {
   const defaultRel = DECOY_DEFAULT_PATHS[kind];
-  if (!existsSync14(join16(workspaceRoot, defaultRel))) {
+  if (!existsSync15(join17(workspaceRoot, defaultRel))) {
     return defaultRel;
   }
   const dir = dirname5(defaultRel);
   const base = basename2(defaultRel);
   for (let i = 1; i < 1e3; i++) {
     const candidate = dir === "." ? `${base}.${i}` : `${dir}/${base}.${i}`;
-    if (!existsSync14(join16(workspaceRoot, candidate))) {
+    if (!existsSync15(join17(workspaceRoot, candidate))) {
       return candidate;
     }
   }
@@ -15911,7 +16148,7 @@ function runInit(options) {
   const { workspaceRoot } = options;
   const rng = options.rng ?? cryptoRng;
   const now = options.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const registryPath = join16(haintDir2(workspaceRoot), "wards.json");
+  const registryPath = join17(haintDir2(workspaceRoot), "wards.json");
   const existing = readJsonFile(registryPath);
   if (existing) {
     return {
@@ -15927,7 +16164,7 @@ function runInit(options) {
   const gitignorePaths = [".haint/"];
   const planned = DECOY_KINDS.map((kind) => ({ kind, rel: chooseWardPath(workspaceRoot, kind) }));
   for (const { rel } of planned) {
-    assertSafeInitWrite(workspaceRoot, join16(workspaceRoot, rel));
+    assertSafeInitWrite(workspaceRoot, join17(workspaceRoot, rel));
   }
   for (const { kind, rel } of planned) {
     const ward = {
@@ -15938,9 +16175,9 @@ function runInit(options) {
       token: generateToken(kind, rng),
       createdAt
     };
-    const abs = join16(workspaceRoot, rel);
+    const abs = join17(workspaceRoot, rel);
     ensureDirFor2(abs);
-    writeFileSync5(abs, renderWardFile(ward), "utf8");
+    writeFileSync6(abs, renderWardFile(ward), "utf8");
     wards.push(ward);
     gitignorePaths.push(ward.path);
   }
@@ -15966,7 +16203,7 @@ function runInit(options) {
   };
   assertSafeInitWrite(workspaceRoot, registryPath);
   writeJsonFile(registryPath, registry2);
-  assertSafeInitWrite(workspaceRoot, join16(workspaceRoot, ".gitignore"));
+  assertSafeInitWrite(workspaceRoot, join17(workspaceRoot, ".gitignore"));
   ensureGitignore(workspaceRoot, gitignorePaths);
   writeHookFiles(workspaceRoot, options.candles ?? false, entry);
   mergeMcpConfig(workspaceRoot, entry);
@@ -16281,8 +16518,8 @@ var init_report = __esm({
 });
 
 // packages/cli/src/commands/vigil.ts
-import { writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join17 } from "node:path";
+import { writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join18 } from "node:path";
 function runVigil(workspaceRoot, candles, subagent = false) {
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
@@ -16300,7 +16537,7 @@ function runVigil(workspaceRoot, candles, subagent = false) {
     );
     const file = vigilPath(workspaceRoot, sessionId);
     ensureDirFor2(file);
-    writeFileSync6(file, renderVigil(sessionId, hauntings), "utf8");
+    writeFileSync7(file, renderVigil(sessionId, hauntings), "utf8");
     const blocked = hauntings.filter((h) => h.severity === "scream").length;
     process.stdout.write(
       `Haint vigil: ${hauntings.length} haunting(s), ${blocked} blocked. Wrote ${relVigil(sessionId)}.
@@ -16369,7 +16606,7 @@ function agentFromPayload(raw) {
   return void 0;
 }
 function vigilPath(workspaceRoot, sessionId) {
-  return join17(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
+  return join18(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
 }
 function relVigil(sessionId) {
   return `.haint/vigil-${safeSession(sessionId)}.md`;
@@ -16592,7 +16829,7 @@ function main(argv) {
     case "--help":
     case "-h":
       process.stdout.write(
-        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n  vigil              Stop hook: write the per-session vigil summary (--subagent: SubagentStop, advisory log line)\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
+        "Usage: haint <command>\n\nCommands:\n  init [--candles]   Plant wards and register hooks in the current workspace\n  guard              PreToolUse hook: block exfiltration (reads payload on stdin)\n  observe            PostToolUse hook: log tool calls and record wails\n  watch              UserPromptSubmit hook: warn (advisory) on a prompt with injection signals\n  vigil              Stop hook: write the per-session vigil summary (--subagent: SubagentStop, advisory log line)\n  trail <id>         Show the possession trail for a haunting\n  report <id>        Print a Markdown incident report for a haunting\n  canary <cmd>       Opt-in canary: enable --url <worker> | status\n  allow <host>       Add a host to the egress allow-list (run from your terminal)\n  gauntlet           Run the benchmark (--list, --dry-run); a real run needs kiro-cli and credits\n  mcp                Start the Haint MCP server on stdio (for Kiro)\n"
       );
       return 0;
     default:
@@ -16606,6 +16843,7 @@ var init_haint = __esm({
   "packages/cli/src/haint.ts"() {
     "use strict";
     init_allow();
+    init_canary();
     init_gauntlet();
     init_guard();
     init_init();
@@ -16622,6 +16860,23 @@ var init_haint = __esm({
         );
         process.exit(1);
       });
+    } else if (args[0] === "canary") {
+      const sub = args[1];
+      const urlIdx = args.indexOf("--url");
+      const run = sub === "enable" ? runCanaryEnable(process.cwd(), urlIdx >= 0 ? args[urlIdx + 1] : void 0) : sub === "status" ? runCanaryStatus(process.cwd()) : Promise.resolve({ code: 1, message: "Usage: haint canary enable --url <worker> | haint canary status" });
+      run.then((r) => {
+        (r.code === 0 ? process.stdout : process.stderr).write(`${r.message}
+`);
+        process.exit(r.code);
+      });
+    } else if ((args[0] === "candles" || args[0] === "vigil" && args.includes("--candles")) && hasCanary(process.cwd())) {
+      const code = main(args);
+      canaryWhisper(process.cwd()).then((line) => {
+        if (line) {
+          process.stdout.write(`${line}
+`);
+        }
+      }).catch(() => void 0).finally(() => process.exit(code));
     } else {
       process.exit(main(args));
     }

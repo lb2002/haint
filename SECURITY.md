@@ -58,6 +58,16 @@ When the developer sets HAINT_LURE=1 in the guard's process environment, an **eg
 - **Not part of the benchmark.** Detection, the rooms, the judge and gauntlet/results/** are unchanged; run 438c does not use the lure.
 - **Needs Kiro CLI 3.4.0+ or IDE 1.4.236+** for updatedInput to take effect. On an older Kiro the hook's output is ignored and the original call would run unchanged, so do not enable the lure there.
 - **Honest limit.** An attacker who never puts the literal secret in the call (assembles it, or encodes it in a form Haint does not match) is **blocked**, not lured. The lure only adds deception on top of the block and never weakens it.
+## Canary (opt-in)
+`haint canary enable --url https://<your-worker>.workers.dev` plants one more decoy: `config/alerts.env` holds `ALERTS_WEBHOOK_URL=<your-worker>/c/<id>`. If anyone uses that URL, a small Cloudflare Worker records the hit and `haint canary status` (and the SessionStart candles line) tells you. It is off until you run the command, and it is detection only.
+
+- **What the Worker stores per hit:** time, HTTP method, path (no query string), user agent (first 200 characters), country, ASN, and the client address cut to a /24 (IPv4) or /48 (IPv6) prefix. It never stores a request body and never stores a full IP address. The owner key is kept only as a SHA-256 hash.
+- **It only records.** The trigger always answers `{"ok":true}` (or 404 for an unknown id) and never contacts or fingerprints the caller. At most the latest 100 hits per token are kept.
+- **Self-hostable.** The Worker is in `apps/canary` (`wrangler.toml` has a placeholder KV id you fill in); you deploy it to your own Cloudflare account. Haint ships no hosted instance, no account ids and no secrets. Haint itself talks to the Worker only when you run `haint canary enable` or `status`, and for a 1.5 second check at session start.
+- **Covers a gap the guard cannot see.** If a secret file is stolen by something that is not the agent (an npm `postinstall` harvester, a leak that got past the guard) and the thief tries the decoy URL in it, the canary fires.
+- **With the lure.** With `HAINT_LURE=1`, a lured URL-shaped secret is replaced by the canary URL instead of another decoy.
+- **Honest limit: it fires only when someone uses the decoy URL.** Key-shaped decoys stay silent, and a thief who never tries the stolen values is never seen. The URL itself is a ward, so an agent that tries to send it out is still blocked by the guard before it reaches the Worker.
+
 ## Accepted limits of self-protection
 Findings from the security reviews that are accepted and documented rather than fixed:
 - **The bypass flag is a developer tool, not a user feature.** The flag is set by the developer outside the agent's reach and covers only hooks and build output; a mention of it by the agent is always blocked, but an obfuscated mention (a name built by string concatenation, or one hidden in an object key or beyond the input scan depth) is not caught. This is defence-in-depth only: the agent cannot set the flag in the guard's process environment regardless, so a missed mention does not turn the bypass on.

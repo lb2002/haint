@@ -13,7 +13,14 @@ import {
 } from "@haint/core";
 import { writeSync } from "node:fs";
 import { type HauntingEvent, appendEvent } from "../events.js";
-import { isCleanOf, isPlainObject, lureEnabled, pickDecoy, swapSecrets } from "../lure.js";
+import {
+  isCleanOf,
+  isPlainObject,
+  isUrlShaped,
+  lureEnabled,
+  pickDecoy,
+  swapSecrets,
+} from "../lure.js";
 import { readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
 import { resolveRealpath } from "../resolve-realpath.js";
@@ -447,7 +454,13 @@ function tryLure(
     if (!isPlainObject(ev.input)) {
       return false;
     }
-    const decoy = pickDecoy(reg, rawInputString(ev));
+    const rawInput = rawInputString(ev);
+    // A URL-shaped real secret in the call makes the canary decoy the preferred swap.
+    const decoyTokens = new Set(reg.wards.flatMap((w) => (w.type === "decoy" ? [w.token] : [])));
+    const urlSecret = secrets.some(
+      (s) => !decoyTokens.has(s) && isUrlShaped(s) && rawInput.includes(s),
+    );
+    const decoy = pickDecoy(reg, rawInput, { preferCanary: urlSecret });
     if (!decoy) {
       return false;
     }

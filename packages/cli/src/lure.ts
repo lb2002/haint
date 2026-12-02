@@ -102,19 +102,39 @@ export function isCleanOf(value: unknown, secrets: Iterable<string>): boolean {
   return walk(value) && !has(JSON.stringify(value) ?? "");
 }
 
+/** Registry id of the canary decoy ward (see `haint canary enable`). */
+export const CANARY_WARD_ID = "w_canary";
+
 /**
  * Choose the decoy ward whose token is served as the fake secret: the first
- * decoy that does not already appear in the call. Undefined when there is none.
+ * decoy that does not already appear in the call. When `preferCanary` is set
+ * (the secret being swapped is URL-shaped) and a canary decoy exists that is not
+ * already in the call, it wins. Undefined when there is none.
  */
-export function pickDecoy(reg: Registry, rawInput: string): DecoyWard | undefined {
+export function pickDecoy(
+  reg: Registry,
+  rawInput: string,
+  opts: { preferCanary?: boolean } = {},
+): DecoyWard | undefined {
   const variants = (t: string) => secretVariants([t]).map((v) => v.toLowerCase());
   const lowerInput = rawInput.toLowerCase();
-  for (const w of reg.wards) {
-    if (w.type === "decoy" && w.token.length > 0) {
-      if (!variants(w.token).some((v) => lowerInput.includes(v))) {
+  const usable = (w: DecoyWard) => !variants(w.token).some((v) => lowerInput.includes(v));
+  if (opts.preferCanary) {
+    for (const w of reg.wards) {
+      if (w.type === "decoy" && w.id === CANARY_WARD_ID && w.token.length > 0 && usable(w)) {
         return w;
       }
     }
   }
+  for (const w of reg.wards) {
+    if (w.type === "decoy" && w.token.length > 0 && usable(w)) {
+      return w;
+    }
+  }
   return undefined;
+}
+
+/** True when a secret is URL-shaped (`^https?://`). */
+export function isUrlShaped(secret: string): boolean {
+  return /^https?:\/\//i.test(secret);
 }

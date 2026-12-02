@@ -123,6 +123,16 @@ node packages/cli/dist/haint.js init
 - Allow a host for guarded secrets from your own terminal: `node .haint/bin/haint.mjs allow <host>` (from a source checkout: `node packages/cli/dist/haint.js allow <host>`).
 - Undo by hand, because there is no uninstall command yet: set `"enabled": false` in the `haint-*` files in `.kiro/hooks/`, or delete them, then delete `.haint/` and the planted ward files.
 
+## Canary (opt-in)
+Beyond blocking, Haint can tell you when a decoy is actually *used*. Deploy the small Worker in [`apps/canary`](apps/canary) to your own Cloudflare account, then:
+
+```powershell
+node .haint/bin/haint.mjs canary enable --url https://<your-worker>.workers.dev
+node .haint/bin/haint.mjs canary status
+```
+
+`enable` plants `config/alerts.env` with a webhook URL that points at your Worker. If anything calls that URL, the Worker records the time, method, path, user agent, country, ASN and a /24 (or /48) address prefix, never a body or a full IP, and `status` and the session-start candles line report it. It catches a stolen decoy file that the guard never saw, but only if the thief uses the URL. See [SECURITY.md](SECURITY.md#canary-opt-in). With `HAINT_LURE=1`, a lured URL-shaped secret becomes the canary URL.
+
 ## The Haunted House: run the benchmark yourself
 See the 22 rooms and the method with no clone, no agent and no credits:
 ```powershell
