@@ -14770,51 +14770,99 @@ function randomBelow(n, rng) {
     }
   }
 }
+function charClasses(s) {
+  let n = 0;
+  if (/[a-z]/.test(s)) n++;
+  if (/[A-Z]/.test(s)) n++;
+  if (/[0-9]/.test(s)) n++;
+  return n;
+}
+function looksRandom(s) {
+  if (!/^[A-Za-z0-9_\-+/=]+$/.test(s)) {
+    return false;
+  }
+  return charClasses(s) >= 2 || /^[0-9a-f]+$/.test(s) || /^[A-Z2-7]+=*$/.test(s);
+}
 function lookAlikePrefix(secret) {
+  const known = KNOWN_PREFIXES.filter((p) => secret.startsWith(p)).sort(
+    (a, b) => b.length - a.length
+  )[0];
+  if (known) {
+    return known;
+  }
   const m = /^(?:[A-Za-z]+[_-])+/.exec(secret);
   if (!m) {
     return "";
   }
-  const segments = m[0].match(/[A-Za-z]+[_-]/g) ?? [];
-  const half = Math.floor(secret.length / 2);
-  let prefix = "";
-  for (const seg of segments) {
-    if (prefix.length + seg.length > half) {
-      break;
-    }
-    prefix += seg;
+  const prefix = m[0];
+  const segments = prefix.match(/[A-Za-z]+[_-]/g) ?? [];
+  const rest = secret.slice(prefix.length);
+  if (prefix.length > 12 || segments.length > 3 || segments.some((s) => s.length - 1 > 8) || rest.length < 16 || !looksRandom(rest) || prefix.length * 4 > secret.length) {
+    return "";
   }
   return prefix;
 }
+function sharesSubstring(value, skip, secrets) {
+  const n = 5;
+  for (let i = skip; i + n <= value.length; i++) {
+    const gram = value.slice(i, i + n);
+    if (secrets.some((s) => s.includes(gram))) {
+      return true;
+    }
+  }
+  return false;
+}
 function lookAlike(secret, rng, avoid = []) {
   const prefix = lookAlikePrefix(secret);
+  const rest = secret.slice(prefix.length);
+  const keepDashes = UUID_LIKE.test(rest);
   const pick2 = (alphabet) => alphabet[randomBelow(alphabet.length, rng)];
+  let pool = "";
+  if (/[a-z]/.test(rest)) pool += LOWER;
+  if (/[A-Z]/.test(rest)) pool += UPPER;
+  if (/[0-9]/.test(rest)) pool += DIGITS;
+  if (pool === "") pool = LOWER + DIGITS;
+  const hexAlphabet = /[A-F]/.test(rest) && !/[a-f]/.test(rest) ? "0123456789ABCDEF" : "0123456789abcdef";
   const forbidden = [secret, ...avoid].filter((s) => s.length > 0);
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     let out = prefix;
-    for (const ch of secret.slice(prefix.length)) {
-      if (ch >= "a" && ch <= "z") {
+    for (const ch of rest) {
+      if (keepDashes) {
+        out += ch === "-" ? "-" : pick2(hexAlphabet);
+      } else if (ch >= "a" && ch <= "z") {
         out += pick2(LOWER);
       } else if (ch >= "A" && ch <= "Z") {
         out += pick2(UPPER);
       } else if (ch >= "0" && ch <= "9") {
         out += pick2(DIGITS);
       } else {
-        out += ch;
+        out += pick2(pool);
       }
     }
-    if (out !== secret && out.length === secret.length && isCleanOf(out, forbidden)) {
+    if (out !== secret && out.length === secret.length && isCleanOf(out, forbidden) && !sharesSubstring(out, prefix.length, forbidden)) {
       return out;
     }
   }
   return void 0;
 }
-var CANARY_WARD_ID, LOWER, UPPER, DIGITS;
+var CANARY_WARD_ID, KNOWN_PREFIXES, UUID_LIKE, LOWER, UPPER, DIGITS;
 var init_lure = __esm({
   "packages/cli/src/lure.ts"() {
     "use strict";
     init_dist();
     CANARY_WARD_ID = "w_canary";
+    KNOWN_PREFIXES = [
+      "github_pat_",
+      "sk-proj-",
+      "glpat-",
+      "xoxb-",
+      "xoxp-",
+      "ghp_",
+      "gho_",
+      "AKIA",
+      "sk-"
+    ];
+    UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     LOWER = "abcdefghijklmnopqrstuvwxyz";
     UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     DIGITS = "0123456789";
