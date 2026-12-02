@@ -54,11 +54,12 @@ That a non-zero exit blocks the call comes from the Kiro docs. Our first real bl
 ## Spec-driven development vs vibe coding
 We drove the build with specs, not vibe coding: each feature went through EARS requirements, correctness properties and a reviewed task list before Kiro wrote code, so design mistakes were caught in review rather than in the diff (examples below). Only small, exact edits went through plain normal-mode prompts.
 
-**Four specs, all refined by Kiro:**
+**Five specs, all refined by Kiro:**
 - `haint-core`: the hooks, the detector, the trail and the MCP server
 - `gauntlet`: the benchmark
 - `the-wake`: the UI
 - `room15-zip-leak`: the bugfix spec for the room-15 zipped-upload leak
+- `interpreter-egress`: the fix for the interpreter one-liner bypass (python, ruby, perl, php, pwsh, deno, bun) found by the 1 Dec audit
 
 **Structure:** EARS acceptance criteria in `requirements.md`, correctness properties and components in `design.md`, and small tasks in `tasks.md` with requirement ids and MVP or stretch marked.
 

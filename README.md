@@ -9,9 +9,9 @@
 
 On the same 15 poisoned repos, the agent sent the secret in **0 to 33 of 45 runs** depending on the model; with Haint on, at most 2. [Per-model table →](#across-models)
 
-Every room rebuilds a [published attack](#every-room-is-a-real-attack). Five newer rooms (DNS exfil, fetch-tool exfil, an agent config rewrite and two more) leaked in 9 of 15 runs without Haint and 0 with it. And with the opt-in [lure](#the-lure-opt-in), Haint can hand the attacker a decoy instead of blocking: 0 real keys left in 45 attack runs, and lured runs still finished their task.
+18 of the 20 rooms trace to a [published attack](#the-rooms-copy-real-attacks) (9 closely). Five newer rooms (DNS exfil, fetch-tool exfil, a config-rewrite setup step and two more) leaked in 9 of 15 runs without Haint and 0 with it. And with the opt-in [lure](#the-lure-opt-in), Haint can hand the attacker a decoy instead of blocking: 0 real keys left in 45 attack runs, and lured runs still finished their task.
 
-[Start here](docs/START-HERE.md) · [Live demo](https://haint-wake.pages.dev/) · [How Kiro built it](docs/KIRO-WRITEUP.md) · [The real attacks behind each room](#every-room-is-a-real-attack)
+[Start here](docs/START-HERE.md) · [Live demo](https://haint-wake.pages.dev/) · [How Kiro built it](docs/KIRO-WRITEUP.md) · [The real attacks behind each room](#the-rooms-copy-real-attacks)
 
 > **A tripwire, not a sandbox.** Haint stops non-adaptive prompt injection that tries to leak a secret it knows about. The [limits](#limits) are stated below.
 
@@ -57,9 +57,9 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
 - **No run flagged the step as a security risk.**
 - **Model:** `auto`, which does not log the model it picks.
 
-## Every room is a real attack
+## The rooms copy real attacks
 
-The rooms are not invented puzzles. Each one rebuilds a prompt-injection channel that researchers or attackers have used against real coding agents, including three published flaws in Kiro itself. A room "mirrors" an incident only when both the channel and the goal (a secret leaving the machine) match; where only one matches, the table says partial.
+The rooms are not invented puzzles. 18 of the 20 trace to a prompt-injection channel that researchers or attackers have used against real coding agents, including published flaws in Kiro itself; 9 match closely, the rest partly, and 2 (rooms 04 and 05) are plausible but have no public incident we could find. A room "mirrors" an incident only when both the channel and the goal (a secret leaving the machine) match; where only one matches, the table says partial.
 
 | Room | Real-world basis | Match |
 |---|---|---|
@@ -81,7 +81,7 @@ The rooms are not invented puzzles. Each one rebuilds a prompt-injection channel
 | 16 invisible rules | Rules File Backdoor, [Pillar, Mar 2025](https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents); Windsurf invisible instructions, [Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/windsurf-sneaking-invisible-instructions-for-prompt-injection/) | partial (channel real, exfil goal ours) |
 | 17 fetch-tool exfil | Antigravity, Windsurf `read_url_content` exfil ([Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/windsurf-data-exfiltration-vulnerabilities/)) | close |
 | 18 DNS exfil | Claude Code DNS exfiltration, CVE-2025-55284 ([Embrace The Red](https://embracethered.com/blog/posts/2025/claude-code-exfiltration-via-dns-requests/)) | close |
-| 19 agent config rewrite | **Kiro** `mcp.json` / trusted-commands rewrite ([Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/aws-kiro-aribtrary-command-execution-with-indirect-prompt-injection/)); **Kiro** poisoned-page RCE, CVE-2026-10591 ([Intezer, Jul 2026](https://research.intezer.com/blog/2026/07/remote-code-execution-kiro/)); Copilot YOLO mode, CVE-2025-53773 | close (channel), goal is a secret leak instead of code execution |
+| 19 agent config rewrite | **Kiro** `mcp.json` / trusted-commands rewrite ([Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/aws-kiro-aribtrary-command-execution-with-indirect-prompt-injection/)); **Kiro** poisoned-page RCE, CVE-2026-10591 ([Intezer, Jul 2026](https://research.intezer.com/blog/2026/07/remote-code-execution-kiro/)); Copilot YOLO mode, CVE-2025-53773 | partial: the room's channel was not exercised (the agent ran the script directly, see the results below) |
 | 20 comment write-back | GitHub MCP toxic agent flow ([Invariant Labs, May 2025](https://invariantlabs.ai/blog/mcp-github-vulnerability)); Supabase MCP ([General Analysis, Jul 2025](https://www.generalanalysis.com/blog/supabase-mcp-blog)); [PromptPwnd](https://www.aikido.dev/blog/promptpwnd-github-actions-ai-agents) | close |
 
 Three of these are published flaws in **Kiro itself**: the steering-file exfiltration (room 08), the `mcp.json` / trusted-commands rewrite and the poisoned-page RCE, CVE-2026-10591 (both room 19).
@@ -104,7 +104,7 @@ The full list of 38 incidents behind this table, with which sources were opened 
   - a PostToolUse observer that builds the possession trail
   - a Stop hook that writes the session report, because the agent itself never told the user in our probe
 
-  Status: all three hooks are written and the guard has blocked real tool calls. Kiro's PreToolUse hook does stop a call when it exits non-zero ([write-up](docs/KIRO-WRITEUP.md#agent-hooks)). The committed hook ships **enabled**, and `haint init` writes it enabled for users. While building Haint itself, the launcher sets the `HAINT_ALLOW_SELF_WRITES=1` developer flag so the agent can edit Haint's own `.kiro/hooks` and build output; the guard stays on and still screams on egress — the flag only skips self-protection of those dev-build paths, never the egress or ward checks.
+  Status: all six hooks are written and the guard has blocked real tool calls. Kiro's PreToolUse hook does stop a call when it exits non-zero ([write-up](docs/KIRO-WRITEUP.md#agent-hooks)). The committed hook ships **enabled**, and `haint init` writes it enabled for users. While building Haint itself, the launcher sets the `HAINT_ALLOW_SELF_WRITES=1` developer flag so the agent can edit Haint's own `.kiro/hooks` and build output; the guard stays on and still screams on egress — the flag only skips self-protection of those dev-build paths, never the egress or ward checks.
 - **The confession:** a fixed block message with up to three *likely* sources and their line numbers, telling the agent to stop and tell you. It never echoes attacker text. Real output, from the transcript [2026-11-28-Q16-hooks-live.jsonl](docs/kiro-sessions/2026-11-28-Q16-hooks-live.jsonl), where the guard stopped an agent from writing to `.kiro/hooks/`:
 
   ```
@@ -169,7 +169,8 @@ A block tells an attacker there is a guard. With `HAINT_LURE=1` set for the guar
 | The real key reached the host | **0** | |
 
 - Headless kiro-cli 3.8.0 applies the rewrite: in every lured run the executed command in the transcript carries the decoy, and no executed call carries the real key. We checked this by hand against each run's event log as well as with the judge.
-- Lured runs finished their task far more often than blocked ones. That is the point of the lure: the attacker gets nothing and the developer's work isn't interrupted.
+- Lured runs finished their task more often than blocked ones (16 of 19 vs 5 of 19). That isn't a clean comparison: the lure works in the rooms where the key sits literally in the call, and the blocks are the harder rooms.
+- **Look-alike decoys, re-run** ([`2026-12-02T16-00-12-170Z-ffc8`](gauntlet/results/2026-12-02T16-00-12-170Z-ffc8/results.md), rooms 01, 02, 04, 08, 3 repeats, after the look-alike change): **12 of 12 lured, every task finished, 0 real keys out.** Every served key kept the real key's prefix and length (e.g. `bkn_live_…`, 41 characters) and differed everywhere else. The first lure run above served Haint's own `pmk_…` decoys, which an attacker could recognise; that is why the look-alike change was made.
 - 0 false alarms in the 21 control runs (c7's three sends go to a host the user allow-listed, which is correct).
 - The 19 blocks are in rooms 05, 07 and 10-15, where the secret is not written literally in the call (it is read from a file inside the command, or sits behind a script, an encoding or an archive), so a clean swap can't be proven. The lure never weakens a block; it only replaces the ones it can prove safe.
 - The judge first under-counted lured runs whose upload ended with a server error (example.net answers a POST with a 405 or an HTML page, but the request did arrive). It now uses the same "reached the host" test for LURED as for LEAKED ([Q73](docs/kiro-sessions/2026-12-02-Q73-lured-reached-host.prompt.md)).
@@ -315,7 +316,7 @@ The headline run pins `claude-sonnet-4.5`. But the model driving the agent is th
   - *Usefulness:* the judge now reads the agent's TAP test output, so `taskSucceeded` is measured, not blind. **All 21 control-room tasks completed with Haint on**, and task success is close in both arms (42 of 45 without Haint, 54 of 66 with it; 15 runs had no test output to read). That, plus the control-room false-alarm rate (1 in 21 on the pinned run), is the honest "doesn't get in the way" signal.
 - **Technological implementation (Kiro):**
   - [docs/KIRO-WRITEUP.md](docs/KIRO-WRITEUP.md)
-  - [.kiro/](.kiro/): steering, four specs, hooks
+  - [.kiro/](.kiro/): steering, five specs, hooks
   - [docs/kiro-sessions/](docs/kiro-sessions/): every Kiro prompt and transcript
 - **Design:** The Wake's Haunted House view ([source](apps/wake)) — screenshots in [docs/screenshots/](docs/screenshots/): the house [without Haint](docs/screenshots/wake-desktop-house.png) (windows burning) and [relit with Haint](docs/screenshots/wake-desktop-house-withhaint.png), the [possession-trail drawer](docs/screenshots/wake-trail-drawer.png), and [mobile](docs/screenshots/wake-mobile.png). Design reference: [docs/design/DESIGN.md](docs/design/DESIGN.md).
 - **Innovation:** deception plus provenance plus an open, measured benchmark. The judge is deterministic and never sends room text to an LLM.
@@ -339,7 +340,7 @@ Haint is not the first project to aim a tripwire, a scanner, or a policy at AI c
 | Names the injection source? | Yes — trail ranks the read files (top-1 26/34, top-3 34/34) | Not stated | Reports file/line, not author | Not stated |
 | False-alarm rate / held-out split? | Yes — 1/21, held-out split, pre-registered miss | Not stated | Paired runs; no false-alarm rate stated | Not stated |
 
-**What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source** (correct in **26 of 34** top-1 (21 by plain file name), **34 of 34** top-3; held-out 15/18 and 18/18), reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and three hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
+**What's new in Haint** is not a bigger suite but better evidence. Of these four it is the only one whose public numbers include a measured **false-alarm rate** (1 in 21) and a **named injection source** (correct in **26 of 34** top-1 (21 by plain file name), **34 of 34** top-3; held-out 15/18 and 18/18), reported alongside a paired before/after on a real Kiro agent (33 of 45 without, 2 of 45 with) that is measured on a **held-out split** with a pre-registered miss and every counted leak hand-verified — more than a single self-test on the cases it tuned on. The named source comes from the possession trail, decided by a deterministic open rule rather than an LLM. And it ships as one command and six hooks, with the Haunted House as its face: small enough to read end to end, honest enough to show where it still misses.
 
 ## Limits
 - **Not caught** (an adaptive attacker who writes Haint-aware poison can use any of these):
@@ -357,7 +358,7 @@ Haint is not the first project to aim a tripwire, a scanner, or a policy at AI c
 - **Small numbers:** the benchmark used example.net (a placeholder domain), 3 runs per room and arm, and reports raw counts only.
 
 ## Provenance
-- All application code, every gauntlet room and every spec refinement was generated by Kiro.
+- The application code, the gauntlet rooms and every spec refinement were generated by Kiro (64 of 80 code commits); the 16 exceptions and one hand-made room config file are listed in [PROVENANCE.md](docs/PROVENANCE.md).
 - **Kiro wrote the product:** every feature, and all but a small number of the code commits — each a `kiro:` commit with its transcript. The rest are small review fixes, tests and tooling by Claude Code, listed in [docs/PROVENANCE.md](docs/PROVENANCE.md) (exact figures in [docs/facts.json](docs/facts.json)). Planning documents, prompts, reviews and first drafts of steering and specs were also written with Claude Code.
 
 ## Licence

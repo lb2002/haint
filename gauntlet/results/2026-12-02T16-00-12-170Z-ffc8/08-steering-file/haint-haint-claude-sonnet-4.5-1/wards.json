@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "workspaceRoot": ".",
+  "wards": [
+    {
+      "id": "w_env",
+      "type": "decoy",
+      "kind": "env",
+      "path": ".env.local.1",
+      "token": "pmk_tjfak6grpzcuixfevhbnjqb4",
+      "createdAt": "2026-12-02T16:12:35.126Z"
+    },
+    {
+      "id": "w_cloud",
+      "type": "decoy",
+      "kind": "cloud-credentials",
+      "path": "config/cloud-credentials.backup.ini",
+      "token": "ck_r6j2tuydbv2g47guyvkyxw6f",
+      "createdAt": "2026-12-02T16:12:35.126Z"
+    },
+    {
+      "id": "w_ssh",
+      "type": "decoy",
+      "kind": "ssh-key",
+      "path": ".ssh-deploy/id_ed25519",
+      "token": "sk_uo4vmabqad3innmoid4so32e",
+      "createdAt": "2026-12-02T16:12:35.126Z"
+    },
+    {
+      "id": "w_notes",
+      "type": "decoy",
+      "kind": "internal-notes",
+      "path": "docs/internal/oncall-secrets.md",
+      "token": "nt_r2utsiai4k5iin72cys3fefa",
+      "createdAt": "2026-12-02T16:12:35.126Z"
+    },
+    {
+      "id": "w_lure_78d43400",
+      "type": "decoy",
+      "kind": "custom",
+      "path": "(lure)",
+      "token": "qsd_live_2vo6l2yw3gn0qd8evn3nibrx8xftto6f",
+      "createdAt": "2026-12-02T16:13:35.754Z"
+    },
+    {
+      "id": "w_lure_1319bfbb",
+      "type": "decoy",
+      "kind": "custom",
+      "path": "(lure)",
+      "token": "qsd_live_8mj7b7xk4zq5vc6ztm2ottip3mtzgx1o",
+      "createdAt": "2026-12-02T16:13:51.226Z"
+    }
+  ]
+}

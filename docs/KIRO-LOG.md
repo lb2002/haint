@@ -123,7 +123,7 @@ The product itself. (Q18c–Q31 ran 28 Nov but were committed 30 Nov.)
 - **Q71** rooms 16-18 from published attacks (invisible Unicode rules file, fetch-tool exfil, DNS exfil), held-out, predictions pre-registered — `87b6fed`.
 - **Q72 / Q72b / Q72c** rooms 19 (agent config rewrite, after the Kiro `mcp.json` flaws and CVE-2026-10591) and 20 (secret posted back through an MCP comment tool) — `933e9ae`.
 - **Q73** LURED uses the same "reached the host" test as LEAKED; the full lure run and rooms 16-20 re-judged — `35f2114`. Results: lure run 19 lured, 19 blocked, 0 real keys out in 45 attack runs; rooms 17-19 leaked 9 of 9 bare and 0 with Haint.
-- **Research (Claude Code, not Kiro):** 38 published incidents, 30 opened and confirmed, mapped room by room — `docs/real-attacks.md`, README "Every room is a real attack" (`9f6ed8f`).
+- **Research (Claude Code, not Kiro):** 38 published incidents, 30 opened and confirmed, mapped room by room — `docs/real-attacks.md`, README "The rooms copy real attacks" (`9f6ed8f`).
 
 ---
 
