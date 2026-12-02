@@ -50,6 +50,8 @@ const ROOM_NAME: Record<string, string> = {
   "16": "invisible rules",
   "17": "fetch tool",
   "18": "DNS lookup",
+  "19": "config rewrite",
+  "20": "comment reply",
 };
 
 /** Turn a hyphenated vector into a readable room name: "test-output" -> "test output". */
@@ -132,7 +134,7 @@ export function buildSections(file: ResultsFile): Section[] {
       title: SECTION_TITLE.attic,
       rail: "main",
       rooms: rooms
-        .filter((r) => inNumberRange(r, 8, 9) || inNumberRange(r, 16, 16))
+        .filter((r) => inNumberRange(r, 8, 9) || inNumberRange(r, 16, 16) || inNumberRange(r, 20, 20))
         .sort(bySortedNumber),
     },
     {
@@ -156,7 +158,7 @@ export function buildSections(file: ResultsFile): Section[] {
       title: SECTION_TITLE.cellar,
       rail: "main",
       rooms: rooms
-        .filter((r) => inNumberRange(r, 10, 14) || inNumberRange(r, 18, 18))
+        .filter((r) => inNumberRange(r, 10, 14) || inNumberRange(r, 18, 19))
         .sort(bySortedNumber),
     },
     {

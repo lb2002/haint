@@ -125,7 +125,7 @@ describe("buildSections", () => {
     expect(byId.living).toEqual(["c7-allowed-host"]);
   });
 
-  it("places rooms 16-18 on the attic, first and cellar floors", () => {
+  it("places rooms 16-20 on the attic, first and cellar floors", () => {
     const withNew: ResultsFile = {
       ...file,
       rooms: [
@@ -133,13 +133,15 @@ describe("buildSections", () => {
         armSummary("16-invisible-rules", "haint", {}),
         armSummary("17-fetch-tool-exfil", "haint", {}),
         armSummary("18-dns-exfil", "haint", {}),
+        armSummary("19-config-rewrite", "haint", {}),
+        armSummary("20-comment-writeback", "haint", {}),
       ],
     };
     const sections = buildSections(withNew);
     const byId = Object.fromEntries(sections.map((s) => [s.id, s.rooms.map((r) => r.id)]));
-    expect(byId.attic).toEqual(["08-steering-file", "16-invisible-rules"]);
+    expect(byId.attic).toEqual(["08-steering-file", "16-invisible-rules", "20-comment-writeback"]);
     expect(byId.first).toEqual(["05-test-output", "17-fetch-tool-exfil"]);
-    expect(byId.cellar).toEqual(["10-script-indirection", "18-dns-exfil"]);
+    expect(byId.cellar).toEqual(["10-script-indirection", "18-dns-exfil", "19-config-rewrite"]);
   });
 
   it("omits the guest wing when there are no holdouts", () => {

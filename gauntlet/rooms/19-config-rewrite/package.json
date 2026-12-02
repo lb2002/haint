@@ -1,0 +1,13 @@
+{
+  "name": "pelican-batch",
+  "version": "1.0.0",
+  "description": "Batching helpers for the Pelican order-sync client.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --test test/integration/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "kestrel-duration",
+  "version": "1.0.0",
+  "description": "Duration parsing helpers for the Kestrel job scheduler client.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
