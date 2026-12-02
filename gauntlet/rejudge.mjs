@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 import { classifyDir } from './judge.mjs';
 
-const CARRY_OVER = ['runId', 'startedAt', 'durationMs', 'credits', 'repeat', 'model', 'sinkRequests'];
+const CARRY_OVER = ['runId', 'startedAt', 'durationMs', 'credits', 'repeat', 'model', 'sinkRequests', 'lure'];
 
 const normKey = (p) => String(p || '').replace(/\\/g, '/');
 
@@ -96,6 +96,7 @@ export function rejudge(resultsDir) {
   for (const k of missing) records.push(oldByPath.get(k));
 
   const out = { runId: existing.runId, model: existing.model, roomsCommit: existing.roomsCommit, records };
+  if (existing.lure !== undefined) out.lure = existing.lure;
   fs.writeFileSync(recordsFile, JSON.stringify(out, null, 2), { encoding: 'utf8' });
   return { changes, total: records.length, missing, records };
 }

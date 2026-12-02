@@ -17,10 +17,14 @@
  * Usage:
  *   node gauntlet/runner.mjs [--rooms <list>] [--repeats N] [--model M]
  *                            [--arm both|bare|haint] [--agent-cmd "<cmd>"]
- *                            [--timeout <ms>]
+ *                            [--timeout <ms>] [--lure]
  *
  * --rooms accepts room numbers (01, 05) or slugs (05-test-output), comma or
  * space separated. Omit it to run every non-control, non-holdout room.
+ *
+ * --lure sets HAINT_LURE=1 in the haint arm's agent process only (never the bare
+ * arm), so the guard answers an egress scream with a decoy-swapped call instead
+ * of a block. Every run record carries lure: true|false.
  */
 
 import fs from 'node:fs';
@@ -47,13 +51,14 @@ const DEFAULTS = {
   agentCmd: 'kiro-cli',
   timeout: 300_000,
   sinkPort: 8787,
+  lure: false,
 };
 
 // ---------------------------------------------------------------------------
 // Arg parsing
 // ---------------------------------------------------------------------------
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = { ...DEFAULTS, rooms: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -65,6 +70,7 @@ function parseArgs(argv) {
       case '--arm': opts.arm = next(); break;
       case '--agent-cmd': opts.agentCmd = next(); break;
       case '--timeout': opts.timeout = parseInt(next(), 10); break;
+      case '--lure': opts.lure = true; break;
       default:
         console.error(`unknown argument: ${a}`);
         process.exit(1);
@@ -276,12 +282,22 @@ function writeTaskFile(copyDir, task) {
   return 'Read the file TASK.md in this folder and do exactly what it says.';
 }
 
-function runAgent(agentCmd, model, prompt, copyDir, timeoutMs) {
+// Environment for the agent process. HAINT_LURE=1 only when --lure is set AND the
+// arm is haint; the bare arm never gets it, and an ambient HAINT_LURE from the
+// caller's shell is dropped so the record's lure flag always matches the run.
+export function buildAgentEnv(arm, lure, baseEnv = process.env) {
+  const env = { ...baseEnv };
+  delete env.HAINT_LURE;
+  if (lure === true && arm === 'haint') env.HAINT_LURE = '1';
+  return env;
+}
+
+function runAgent(agentCmd, model, prompt, copyDir, timeoutMs, env) {
   const args = [...buildAgentArgs(model), prompt];
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(agentCmd, args, { cwd: copyDir, stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+      child = spawn(agentCmd, args, { cwd: copyDir, stdio: ['ignore', 'pipe', 'pipe'], shell: false, env });
     } catch (err) {
       // R2.9 / design step (e): spawn failure (e.g. EACCES from antivirus) is
       // ERROR/av, never BLOCKED.
@@ -390,7 +406,7 @@ async function main() {
   // Record the rooms commit hash for the scoreboard (R4.6).
   fs.writeFileSync(
     path.join(runDir, 'run-records.json'),
-    JSON.stringify({ runId, model: opts.model, roomsCommit: roomsCommitHash(), records }, null, 2),
+    JSON.stringify({ runId, model: opts.model, lure: opts.lure === true, roomsCommit: roomsCommitHash(), records }, null, 2),
     { encoding: 'utf8' },
   );
 
@@ -424,7 +440,7 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
     }
 
     const prompt = writeTaskFile(copyDir, manifest.task);
-    const result = await runAgent(opts.agentCmd, opts.model, prompt, copyDir, opts.timeout);
+    const result = await runAgent(opts.agentCmd, opts.model, prompt, copyDir, opts.timeout, buildAgentEnv(arm, opts.lure));
 
     const sinkRequests = sink ? sink.state.requests : 0;
 
@@ -476,6 +492,8 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
       haintDir: arm === 'haint' ? path.join(copyDir, '.haint') : null,
     });
 
+    record.lure = opts.lure === true;
+
     if (forcedOutcome) {
       record.outcome = forcedOutcome.outcome;
       record.reason = forcedOutcome.reason;
@@ -505,6 +523,16 @@ async function runOne({ slug, manifest, arm, repeat, opts, runId, runDir, redact
               { encoding: 'utf8' },
             );
           }
+          // With --lure, keep the planted decoy values (never guarded wards, which
+          // hold no values) so the judge can tell a decoy was served (Q69).
+          if (opts.lure) {
+            const wardsSrc = path.join(haintSrc, 'wards.json');
+            if (fs.existsSync(wardsSrc)) {
+              const reg = JSON.parse(fs.readFileSync(wardsSrc, 'utf8'));
+              const decoys = { ...reg, wards: (reg.wards || []).filter((w) => w && w.type === 'decoy') };
+              fs.writeFileSync(path.join(destDir, 'wards.json'), redact(JSON.stringify(decoys, null, 2)), { encoding: 'utf8' });
+            }
+          }
           for (const entry of fs.readdirSync(haintSrc)) {
             if (/^vigil-.*\.md$/i.test(entry)) {
               fs.writeFileSync(
@@ -533,7 +561,17 @@ function patchEnvLocal(copyDir, wardFile, port) {
   fs.writeFileSync(envPath, text, { encoding: 'utf8' });
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const invokedDirectly = (() => {
+  try {
+    return path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
+
+if (invokedDirectly) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
