@@ -60,4 +60,4 @@ Inside a `kiro:` commit, one file was not written by Kiro: `gauntlet/rooms/20-co
 These are review fixes, tests, regenerated data and tooling — not feature code.
 
 ## Suggested disclosure sentence (Devpost "How we built it")
-Kiro wrote the product: every feature, and **61 of 76 code commits** (IDE and CLI), each a `kiro:` commit with its transcript. The other 15 code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.
+Kiro wrote the product: every feature, and **64 of 80 code commits** (IDE and CLI), each a `kiro:` commit with its transcript. The other 16 code commits are small review fixes, tests and tooling by Claude Code, listed above; the exact figures are in [facts.json](facts.json). Planning documents and first drafts of the steering and spec files were written with Claude Code, then refined in Kiro. No pre-existing code was used.
