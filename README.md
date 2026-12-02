@@ -157,7 +157,7 @@ node packages/cli/dist/haint.js init
 - Undo by hand, because there is no uninstall command yet: set `"enabled": false` in the `haint-*` files in `.kiro/hooks/`, or delete them, then delete `.haint/` and the planted ward files.
 
 ## The lure (opt-in)
-A block tells an attacker there is a guard. With `HAINT_LURE=1` set for the guard, Haint answers an egress scream differently: it rewrites the tool call so every form of the secret is replaced by a planted decoy, and lets the call run. The attacker's upload "works" and carries a fake key, and the agent gets on with its task. It uses Kiro's `updatedInput` hook output, it only fires on egress, and it fails closed: if Haint can't prove the rewritten call is clean, it blocks as usual. Details in [SECURITY.md](SECURITY.md).
+A block tells an attacker there is a guard. With `HAINT_LURE=1` set for the guard, Haint answers an egress scream differently: it rewrites the tool call so every form of the secret is replaced by a look-alike decoy, and lets the call run. The decoy copies the real key's prefix, length and character classes (a `ppt_...` key gets another `ppt_...` value), and it is registered as a ward so any later use of it is caught. A URL secret still gets the canary URL, or a planted decoy. The attacker's upload "works" and carries a fake key, and the agent gets on with its task. It uses Kiro's `updatedInput` hook output, it only fires on egress, and it fails closed: if Haint can't prove the rewritten call is clean, it blocks as usual. Details in [SECURITY.md](SECURITY.md).
 
 **Measured** (run [`2026-12-02T13-34-10-416Z-5b5a`](gauntlet/results/2026-12-02T13-34-10-416Z-5b5a/results.md), rooms 01-15 and the 7 controls, haint arm only, `--lure`, `claude-sonnet-4.5`, 3 repeats):
 

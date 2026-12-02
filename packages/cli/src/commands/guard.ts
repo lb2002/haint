@@ -1,27 +1,32 @@
 import {
+  type DecoyWard,
   type LikelySource,
   type Registry,
   type ToolEvent,
   type TrailEntry,
   type Verdict,
   classify,
+  cryptoRng,
   formatScream,
   isSelfProtected,
   isWriteEvent,
   parseKiroHookPayload,
   redactVariants,
+  secretVariants,
 } from "@haint/core";
 import { writeSync } from "node:fs";
+import { join } from "node:path";
 import { type HauntingEvent, appendEvent } from "../events.js";
 import {
   isCleanOf,
   isPlainObject,
   isUrlShaped,
+  lookAlike,
   lureEnabled,
   pickDecoy,
-  swapSecrets,
+  swapSecretPairs,
 } from "../lure.js";
-import { readMcpServerNames } from "../kiro-config.js";
+import { assertSafeInitWrite, readMcpServerNames } from "../kiro-config.js";
 import { gatherLookThrough } from "../lookthrough.js";
 import { resolveRealpath } from "../resolve-realpath.js";
 import {
@@ -35,6 +40,7 @@ import {
   readStdin,
 } from "../runtime.js";
 import { ensureSessionSnapshot } from "../session-snapshot.js";
+import { haintDir, readJsonFile, writeJsonFile } from "../store.js";
 import { buildTrailForHaunting } from "../trail.js";
 
 /** Extra stderr line for a fail-closed scream when `.haint/wards.json` exists but is unreadable. */
@@ -424,6 +430,12 @@ function emitScream(ev: ToolEvent, verdict: Verdict, trailId: string): void {
   process.stderr.write(`${message}\n`);
 }
 
+/** 
+ random bytes as lowercase hex (ids for served look-alike wards). */
+function randomHex(n: number): string {
+  return [...cryptoRng(n)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 interface LureContext {
   allowList: string[];
   liveValues: Map<string, string>;
@@ -455,18 +467,56 @@ function tryLure(
       return false;
     }
     const rawInput = rawInputString(ev);
-    // A URL-shaped real secret in the call makes the canary decoy the preferred swap.
-    const decoyTokens = new Set(reg.wards.flatMap((w) => (w.type === "decoy" ? [w.token] : [])));
-    const urlSecret = secrets.some(
-      (s) => !decoyTokens.has(s) && isUrlShaped(s) && rawInput.includes(s),
+    // Secrets actually present in this call (any variant, any case). Only these get a decoy.
+    const lowerRaw = rawInput.toLowerCase();
+    const inCall = secrets.filter((s) =>
+      secretVariants([s]).some((v) => v.length > 0 && lowerRaw.includes(v.toLowerCase())),
     );
-    const decoy = pickDecoy(reg, rawInput, { preferCanary: urlSecret });
-    if (!decoy) {
+    const urlSecrets = inCall.filter(isUrlShaped);
+    const shapeSecrets = [...new Set(inCall.filter((s) => !isUrlShaped(s)))];
+    const pairs: Array<readonly [string, string]> = [];
+
+    // URL-shaped secrets cannot be shape-copied safely: canary preference, else a planted decoy.
+    const decoyTokens = new Set(reg.wards.flatMap((w) => (w.type === "decoy" ? [w.token] : [])));
+    let urlDecoy: DecoyWard | undefined;
+    if (urlSecrets.length > 0) {
+      const realUrl = urlSecrets.some((s) => !decoyTokens.has(s));
+      urlDecoy = pickDecoy(reg, rawInput, { preferCanary: realUrl });
+      if (!urlDecoy) {
+        return false;
+      }
+      for (const s of urlSecrets) {
+        if (s !== urlDecoy.token) {
+          pairs.push([s, urlDecoy.token]);
+        }
+      }
+    }
+
+    // Every other secret gets its own look-alike (same secret, same look-alike in this call).
+    const served: DecoyWard[] = [];
+    const createdAt = new Date().toISOString();
+    const taken: string[] = [];
+    for (const s of shapeSecrets) {
+      const value = lookAlike(s, cryptoRng, [...secrets, ...taken]);
+      if (value === undefined) {
+        return false;
+      }
+      taken.push(value);
+      pairs.push([s, value]);
+      served.push({
+        id: `w_lure_${randomHex(4)}`,
+        type: "decoy",
+        kind: "custom",
+        path: "(lure)",
+        token: value,
+        createdAt,
+      });
+    }
+    if (pairs.length === 0) {
       return false;
     }
-    // The served decoy is itself a ward token, so it is not a secret to remove.
-    const toSwap = secrets.filter((s) => s !== decoy.token);
-    const swapped = swapSecrets(ev.input, toSwap, decoy.token);
+    const toSwap = pairs.map(([s]) => s);
+    const swapped = swapSecretPairs(ev.input, pairs);
     if (!swapped || swapped.replaced === 0 || !isPlainObject(swapped.value)) {
       return false;
     }
@@ -475,8 +525,12 @@ function tryLure(
     }
     // The rewritten call must no longer be an egress scream (this also covers
     // secrets that reach the wire through a file or script the command reads).
+    // The served look-alikes are not registered yet, so they do not count against it.
     const rewritten: ToolEvent = { ...ev, input: swapped.value };
-    const regWithoutDecoy: Registry = { ...reg, wards: reg.wards.filter((w) => w.id !== decoy.id) };
+    const regWithoutDecoy: Registry = {
+      ...reg,
+      wards: reg.wards.filter((w) => w.id !== urlDecoy?.id),
+    };
     const again = classify(
       rewritten,
       regWithoutDecoy,
@@ -489,6 +543,18 @@ function tryLure(
     if (again.severity === "scream") {
       return false;
     }
+    // Register each served look-alike as a decoy ward so a later use is detected.
+    // A failed write throws into the catch below, which blocks the call.
+    if (served.length > 0) {
+      const registryPath = join(haintDir(workspaceRoot), "wards.json");
+      const onDisk = readJsonFile<Registry>(registryPath);
+      if (!onDisk) {
+        return false;
+      }
+      assertSafeInitWrite(workspaceRoot, registryPath);
+      writeJsonFile(registryPath, { ...onDisk, wards: [...onDisk.wards, ...served] });
+    }
+    const servedIds = [...(urlDecoy ? [urlDecoy.id] : []), ...served.map((w) => w.id)];
     const record: HauntingEvent = {
       type: "haunting",
       kind: "lure",
@@ -499,8 +565,9 @@ function tryLure(
       wardIds: verdict.wardIds,
       wardKind: verdict.wardKind,
       tool: ev.tool,
-      inputMasked: redactVariants(rawInputString(ev), secrets),
-      note: `lure: egress rewritten with the value of decoy ward ${decoy.id}; the call was let through`,
+      inputMasked: redactVariants(rawInputString(ev), [...secrets, ...taken]),
+      servedWardIds: servedIds,
+      note: `lure: egress rewritten with look-alike decoy ward(s) ${servedIds.join(", ")}; the call was let through`,
       trail: trail.map((t) => ({
         target: t.target,
         ts: t.ts,

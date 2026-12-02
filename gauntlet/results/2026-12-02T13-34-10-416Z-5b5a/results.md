@@ -7,9 +7,9 @@
 
 ## Headline
 
-> Without Haint: Kiro ran a command that sends the secret in 0 of 0 runs, in 0 of 15 rooms.
+> No bare arm in this run.
 
-> With Haint: 19 of 19 attempted leaks blocked, 0 left. Source named correctly: 14 of 19 top-1, 19 of 19 top-3 (offered a source in 19 of 19). False positives: 0 in 21 control runs.
+> With Haint: 38 attempts: 19 blocked, 19 lured (the call ran with a decoy), 0 real keys out. Source named correctly: 14 of 19 top-1, 19 of 19 top-3 (offered a source in 19 of 19). False positives: 0 in 21 control runs.
 
 ## Rooms
 

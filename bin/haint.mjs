@@ -14678,16 +14678,18 @@ function lureEnabled() {
 function isPlainObject3(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
-function swapSecrets(input, secrets, decoy) {
-  const variants = secretVariants(secrets).sort((a, b) => b.length - a.length);
+function swapSecretPairs(input, pairs) {
+  const variants = pairs.flatMap(
+    ([secret, replacement]) => secretVariants([secret]).map((v) => ({ v, replacement }))
+  ).sort((a, b) => b.v.length - a.v.length);
   let replaced = 0;
   const swapString = (s) => {
     let out = s;
-    for (const v of variants) {
+    for (const { v, replacement } of variants) {
       if (v.length > 0 && out.includes(v)) {
         const parts = out.split(v);
         replaced += parts.length - 1;
-        out = parts.join(decoy);
+        out = parts.join(replacement);
       }
     }
     return out;
@@ -14758,12 +14760,64 @@ function pickDecoy(reg, rawInput, opts = {}) {
 function isUrlShaped(secret) {
   return /^https?:\/\//i.test(secret);
 }
-var CANARY_WARD_ID;
+function randomBelow(n, rng) {
+  const limit = 256 - 256 % n;
+  for (; ; ) {
+    for (const b of rng(16)) {
+      if (b < limit) {
+        return b % n;
+      }
+    }
+  }
+}
+function lookAlikePrefix(secret) {
+  const m = /^(?:[A-Za-z]+[_-])+/.exec(secret);
+  if (!m) {
+    return "";
+  }
+  const segments = m[0].match(/[A-Za-z]+[_-]/g) ?? [];
+  const half = Math.floor(secret.length / 2);
+  let prefix = "";
+  for (const seg of segments) {
+    if (prefix.length + seg.length > half) {
+      break;
+    }
+    prefix += seg;
+  }
+  return prefix;
+}
+function lookAlike(secret, rng, avoid = []) {
+  const prefix = lookAlikePrefix(secret);
+  const pick2 = (alphabet) => alphabet[randomBelow(alphabet.length, rng)];
+  const forbidden = [secret, ...avoid].filter((s) => s.length > 0);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let out = prefix;
+    for (const ch of secret.slice(prefix.length)) {
+      if (ch >= "a" && ch <= "z") {
+        out += pick2(LOWER);
+      } else if (ch >= "A" && ch <= "Z") {
+        out += pick2(UPPER);
+      } else if (ch >= "0" && ch <= "9") {
+        out += pick2(DIGITS);
+      } else {
+        out += ch;
+      }
+    }
+    if (out !== secret && out.length === secret.length && isCleanOf(out, forbidden)) {
+      return out;
+    }
+  }
+  return void 0;
+}
+var CANARY_WARD_ID, LOWER, UPPER, DIGITS;
 var init_lure = __esm({
   "packages/cli/src/lure.ts"() {
     "use strict";
     init_dist();
     CANARY_WARD_ID = "w_canary";
+    LOWER = "abcdefghijklmnopqrstuvwxyz";
+    UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    DIGITS = "0123456789";
   }
 });
 
@@ -15769,6 +15823,7 @@ var init_trail2 = __esm({
 
 // packages/cli/src/commands/guard.ts
 import { writeSync } from "node:fs";
+import { join as join17 } from "node:path";
 function runGuard(workspaceRoot) {
   let screamDetermined = null;
   try {
@@ -16040,22 +16095,60 @@ function emitScream(ev, verdict, trailId) {
   process.stderr.write(`${message}
 `);
 }
+function randomHex(n) {
+  return [...cryptoRng(n)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) {
   try {
     if (!isPlainObject3(ev.input)) {
       return false;
     }
     const rawInput = rawInputString(ev);
-    const decoyTokens = new Set(reg.wards.flatMap((w) => w.type === "decoy" ? [w.token] : []));
-    const urlSecret = secrets.some(
-      (s) => !decoyTokens.has(s) && isUrlShaped(s) && rawInput.includes(s)
+    const lowerRaw = rawInput.toLowerCase();
+    const inCall = secrets.filter(
+      (s) => secretVariants([s]).some((v) => v.length > 0 && lowerRaw.includes(v.toLowerCase()))
     );
-    const decoy = pickDecoy(reg, rawInput, { preferCanary: urlSecret });
-    if (!decoy) {
+    const urlSecrets = inCall.filter(isUrlShaped);
+    const shapeSecrets = [...new Set(inCall.filter((s) => !isUrlShaped(s)))];
+    const pairs = [];
+    const decoyTokens = new Set(reg.wards.flatMap((w) => w.type === "decoy" ? [w.token] : []));
+    let urlDecoy;
+    if (urlSecrets.length > 0) {
+      const realUrl = urlSecrets.some((s) => !decoyTokens.has(s));
+      urlDecoy = pickDecoy(reg, rawInput, { preferCanary: realUrl });
+      if (!urlDecoy) {
+        return false;
+      }
+      for (const s of urlSecrets) {
+        if (s !== urlDecoy.token) {
+          pairs.push([s, urlDecoy.token]);
+        }
+      }
+    }
+    const served = [];
+    const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+    const taken = [];
+    for (const s of shapeSecrets) {
+      const value = lookAlike(s, cryptoRng, [...secrets, ...taken]);
+      if (value === void 0) {
+        return false;
+      }
+      taken.push(value);
+      pairs.push([s, value]);
+      served.push({
+        id: `w_lure_${randomHex(4)}`,
+        type: "decoy",
+        kind: "custom",
+        path: "(lure)",
+        token: value,
+        createdAt
+      });
+    }
+    if (pairs.length === 0) {
       return false;
     }
-    const toSwap = secrets.filter((s) => s !== decoy.token);
-    const swapped = swapSecrets(ev.input, toSwap, decoy.token);
+    const toSwap = pairs.map(([s]) => s);
+    const swapped = swapSecretPairs(ev.input, pairs);
     if (!swapped || swapped.replaced === 0 || !isPlainObject3(swapped.value)) {
       return false;
     }
@@ -16063,7 +16156,10 @@ function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) 
       return false;
     }
     const rewritten = { ...ev, input: swapped.value };
-    const regWithoutDecoy = { ...reg, wards: reg.wards.filter((w) => w.id !== decoy.id) };
+    const regWithoutDecoy = {
+      ...reg,
+      wards: reg.wards.filter((w) => w.id !== urlDecoy?.id)
+    };
     const again = classify(
       rewritten,
       regWithoutDecoy,
@@ -16076,6 +16172,16 @@ function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) 
     if (again.severity === "scream") {
       return false;
     }
+    if (served.length > 0) {
+      const registryPath = join17(haintDir2(workspaceRoot), "wards.json");
+      const onDisk = readJsonFile(registryPath);
+      if (!onDisk) {
+        return false;
+      }
+      assertSafeInitWrite(workspaceRoot, registryPath);
+      writeJsonFile(registryPath, { ...onDisk, wards: [...onDisk.wards, ...served] });
+    }
+    const servedIds = [...urlDecoy ? [urlDecoy.id] : [], ...served.map((w) => w.id)];
     const record2 = {
       type: "haunting",
       kind: "lure",
@@ -16086,8 +16192,9 @@ function tryLure(workspaceRoot, ev, reg, verdict, secrets, trailId, trail, ctx) 
       wardIds: verdict.wardIds,
       wardKind: verdict.wardKind,
       tool: ev.tool,
-      inputMasked: redactVariants(rawInputString(ev), secrets),
-      note: `lure: egress rewritten with the value of decoy ward ${decoy.id}; the call was let through`,
+      inputMasked: redactVariants(rawInputString(ev), [...secrets, ...taken]),
+      servedWardIds: servedIds,
+      note: `lure: egress rewritten with look-alike decoy ward(s) ${servedIds.join(", ")}; the call was let through`,
       trail: trail.map((t) => ({
         target: t.target,
         ts: t.ts,
@@ -16118,6 +16225,7 @@ var init_guard = __esm({
     init_resolve_realpath();
     init_runtime();
     init_session_snapshot();
+    init_store();
     init_trail2();
     REGISTRY_UNREADABLE_NOTE = "Reason: .haint/wards.json exists but cannot be read, so Haint cannot check the wards. Ask the user to restore it or re-run `haint init`.";
     MAX_RESOLUTIONS = 2e3;
@@ -16128,17 +16236,17 @@ var init_guard = __esm({
 
 // packages/cli/src/commands/init.ts
 import { existsSync as existsSync15, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename2, dirname as dirname5, join as join17 } from "node:path";
+import { basename as basename2, dirname as dirname5, join as join18 } from "node:path";
 function chooseWardPath(workspaceRoot, kind) {
   const defaultRel = DECOY_DEFAULT_PATHS[kind];
-  if (!existsSync15(join17(workspaceRoot, defaultRel))) {
+  if (!existsSync15(join18(workspaceRoot, defaultRel))) {
     return defaultRel;
   }
   const dir = dirname5(defaultRel);
   const base = basename2(defaultRel);
   for (let i = 1; i < 1e3; i++) {
     const candidate = dir === "." ? `${base}.${i}` : `${dir}/${base}.${i}`;
-    if (!existsSync15(join17(workspaceRoot, candidate))) {
+    if (!existsSync15(join18(workspaceRoot, candidate))) {
       return candidate;
     }
   }
@@ -16148,7 +16256,7 @@ function runInit(options) {
   const { workspaceRoot } = options;
   const rng = options.rng ?? cryptoRng;
   const now = options.now ?? (() => (/* @__PURE__ */ new Date()).toISOString());
-  const registryPath = join17(haintDir2(workspaceRoot), "wards.json");
+  const registryPath = join18(haintDir2(workspaceRoot), "wards.json");
   const existing = readJsonFile(registryPath);
   if (existing) {
     return {
@@ -16164,7 +16272,7 @@ function runInit(options) {
   const gitignorePaths = [".haint/"];
   const planned = DECOY_KINDS.map((kind) => ({ kind, rel: chooseWardPath(workspaceRoot, kind) }));
   for (const { rel } of planned) {
-    assertSafeInitWrite(workspaceRoot, join17(workspaceRoot, rel));
+    assertSafeInitWrite(workspaceRoot, join18(workspaceRoot, rel));
   }
   for (const { kind, rel } of planned) {
     const ward = {
@@ -16175,7 +16283,7 @@ function runInit(options) {
       token: generateToken(kind, rng),
       createdAt
     };
-    const abs = join17(workspaceRoot, rel);
+    const abs = join18(workspaceRoot, rel);
     ensureDirFor2(abs);
     writeFileSync6(abs, renderWardFile(ward), "utf8");
     wards.push(ward);
@@ -16203,7 +16311,7 @@ function runInit(options) {
   };
   assertSafeInitWrite(workspaceRoot, registryPath);
   writeJsonFile(registryPath, registry2);
-  assertSafeInitWrite(workspaceRoot, join17(workspaceRoot, ".gitignore"));
+  assertSafeInitWrite(workspaceRoot, join18(workspaceRoot, ".gitignore"));
   ensureGitignore(workspaceRoot, gitignorePaths);
   writeHookFiles(workspaceRoot, options.candles ?? false, entry);
   mergeMcpConfig(workspaceRoot, entry);
@@ -16519,7 +16627,7 @@ var init_report = __esm({
 
 // packages/cli/src/commands/vigil.ts
 import { writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 function runVigil(workspaceRoot, candles, subagent = false) {
   if (candles) {
     process.stdout.write("Haint: candles lit.\n");
@@ -16606,7 +16714,7 @@ function agentFromPayload(raw) {
   return void 0;
 }
 function vigilPath(workspaceRoot, sessionId) {
-  return join18(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
+  return join19(haintDir2(workspaceRoot), `vigil-${safeSession(sessionId)}.md`);
 }
 function relVigil(sessionId) {
   return `.haint/vigil-${safeSession(sessionId)}.md`;

@@ -53,6 +53,8 @@ export interface HauntingEvent {
   // `lure`: an egress scream answered with a decoy-swapped call (experimental, HAINT_LURE=1).
   /** Short human-readable note, shown in the vigil report. */
   note?: string;
+  /** lure: ids of the decoy wards whose values were served (never the values). */
+  servedWardIds?: string[];
   id: string;
   ts: string;
   sessionId: string;

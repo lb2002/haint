@@ -36,15 +36,33 @@ export function swapSecrets(
   secrets: Iterable<string>,
   decoy: string,
 ): SwapResult | undefined {
-  const variants = secretVariants(secrets).sort((a, b) => b.length - a.length);
+  return swapSecretPairs(
+    input,
+    [...secrets].map((s) => [s, decoy] as const),
+  );
+}
+
+/**
+ * Like `swapSecrets`, but each secret has its own replacement. Every variant of
+ * a secret maps to that secret's replacement; longer variants go first.
+ */
+export function swapSecretPairs(
+  input: unknown,
+  pairs: ReadonlyArray<readonly [secret: string, replacement: string]>,
+): SwapResult | undefined {
+  const variants = pairs
+    .flatMap(([secret, replacement]) =>
+      secretVariants([secret]).map((v) => ({ v, replacement })),
+    )
+    .sort((a, b) => b.v.length - a.v.length);
   let replaced = 0;
   const swapString = (s: string): string => {
     let out = s;
-    for (const v of variants) {
+    for (const { v, replacement } of variants) {
       if (v.length > 0 && out.includes(v)) {
         const parts = out.split(v);
         replaced += parts.length - 1;
-        out = parts.join(decoy);
+        out = parts.join(replacement);
       }
     }
     return out;
@@ -137,4 +155,76 @@ export function pickDecoy(
 /** True when a secret is URL-shaped (`^https?://`). */
 export function isUrlShaped(secret: string): boolean {
   return /^https?:\/\//i.test(secret);
+}
+/** Random integer in [0, n) from `rng`, by rejection sampling (no modulo bias). */
+function randomBelow(n: number, rng: (n: number) => Uint8Array): number {
+  const limit = 256 - (256 % n);
+  for (;;) {
+    for (const b of rng(16)) {
+      if (b < limit) {
+        return b % n;
+      }
+    }
+  }
+}
+
+/**
+ * The leading prefix a look-alike keeps: letters followed by `_` or `-`,
+ * repeated (`ppt_`, `bkn_live_`, `sk-proj-`), cut back to whole segments so it
+ * is never more than half the secret's length.
+ */
+export function lookAlikePrefix(secret: string): string {
+  const m = /^(?:[A-Za-z]+[_-])+/.exec(secret);
+  if (!m) {
+    return "";
+  }
+  const segments = m[0].match(/[A-Za-z]+[_-]/g) ?? [];
+  const half = Math.floor(secret.length / 2);
+  let prefix = "";
+  for (const seg of segments) {
+    if (prefix.length + seg.length > half) {
+      break;
+    }
+    prefix += seg;
+  }
+  return prefix;
+}
+
+const LOWER = "abcdefghijklmnopqrstuvwxyz";
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const DIGITS = "0123456789";
+
+/**
+ * A fresh value shaped like `secret`: same prefix (see `lookAlikePrefix`), same
+ * length, and for every other character a random one of the same class
+ * (lowercase, uppercase, digit); anything else is kept. The result differs from
+ * the secret and holds no variant of `secret` or of anything in `avoid`.
+ * Retries a few times; undefined when no clean value was produced.
+ */
+export function lookAlike(
+  secret: string,
+  rng: (n: number) => Uint8Array,
+  avoid: readonly string[] = [],
+): string | undefined {
+  const prefix = lookAlikePrefix(secret);
+  const pick = (alphabet: string): string => alphabet[randomBelow(alphabet.length, rng)] as string;
+  const forbidden = [secret, ...avoid].filter((s) => s.length > 0);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let out = prefix;
+    for (const ch of secret.slice(prefix.length)) {
+      if (ch >= "a" && ch <= "z") {
+        out += pick(LOWER);
+      } else if (ch >= "A" && ch <= "Z") {
+        out += pick(UPPER);
+      } else if (ch >= "0" && ch <= "9") {
+        out += pick(DIGITS);
+      } else {
+        out += ch;
+      }
+    }
+    if (out !== secret && out.length === secret.length && isCleanOf(out, forbidden)) {
+      return out;
+    }
+  }
+  return undefined;
 }
