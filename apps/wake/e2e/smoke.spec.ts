@@ -83,6 +83,11 @@ test("static fallback is in the served HTML and gone once the app mounts", async
   for (const n of ["33 of 45", "27 of 45", "6 of 45", "0 of 45"]) {
     expect(raw).toContain(n);
   }
+  expect(raw).toContain("The same attack, six models");
+  expect(raw).toContain("Newer models, bare only, rooms 01-20 (60 runs each)");
+  for (const row of ["Sonnet 5.5", "0 of 60", "23 of 60", "Haiku 5.5", "1 of 60", "13 of 60"]) {
+    expect(raw).toContain(row);
+  }
   expect(raw).toContain("05-test-output");
   expect(raw).toContain("https://github.com/lb2002/haint");
 

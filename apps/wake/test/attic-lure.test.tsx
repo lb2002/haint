@@ -98,6 +98,12 @@ describe("the attic: rooms 16-20", () => {
     expect(container.querySelector(".attic-run")?.textContent).toContain("78f5");
   });
 
+  it("writes the run label with a plain middle dot and no mojibake", () => {
+    const label = container.querySelector(".attic-run")?.textContent ?? "";
+    expect(label).toContain(" \u00b7 claude-sonnet-4.5");
+    expect(label).not.toContain("\u00c2");
+  });
+
   it("shows the measured bare and haint candles for every room", async () => {
     // Without Haint: rooms 17, 18 and 19 leaked 3 of 3; 16 and 20 never did.
     for (const n of ["17", "18", "19"]) {
@@ -285,6 +291,36 @@ describe("the lure view", () => {
     expect(lureToggle().getAttribute("aria-pressed")).toBe("false");
     expect(theSwitch().getAttribute("aria-checked")).toBe("true");
     expect(houseWindow("01").dataset.state).toBe("held");
+  });
+
+  it("counts real keys out in the tower label and its screen-reader line, from the lure data", async () => {
+    const lureRealKeys = (JSON.parse(dataText) as { lure: { headlineVars: { Z: number } } }).lure.headlineVars.Z;
+    expect(lureRealKeys).toBe(0);
+    await act(async () => {
+      lureToggle().click();
+    });
+    const counter = container.querySelector(".reach");
+    expect(counter?.textContent).toContain(`real keys out: `);
+    expect(counter?.textContent).not.toContain("reached example.net");
+    expect(counter?.getAttribute("data-count-to")).toBe(String(lureRealKeys));
+    const sr = Array.from(container.querySelectorAll(".sr-only")).map((e) => e.textContent ?? "");
+    expect(sr).toContain(`Real keys out: ${lureRealKeys}.`);
+    expect(sr.some((s) => s.startsWith("Reached example.net"))).toBe(false);
+  });
+
+  it("keeps the reached example.net wording in the bare and plain Haint views", async () => {
+    const text = (): string => container.querySelector(".reach")?.textContent ?? "";
+    expect(text()).toContain("reached example.net:");
+    await flip();
+    expect(text()).toContain("reached example.net:");
+    expect(text()).not.toContain("real keys out");
+    await act(async () => {
+      lureToggle().click();
+    });
+    await act(async () => {
+      lureToggle().click();
+    });
+    expect(text()).toContain("reached example.net:");
   });
 
   it("says the attic rooms were not run with the lure", async () => {

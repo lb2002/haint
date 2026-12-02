@@ -2,7 +2,7 @@ import { type ReactElement, cloneElement, useEffect, useLayoutEffect, useRef, us
 import type { Arm, ResultsFile } from "../data/types.js";
 import { CANDLE_WORD, type Room, candleCount, roomCandleState, totalRuns } from "../store/candle.js";
 import type { Section } from "../store/house.js";
-import { LURED_MEANING, lureHeadline } from "../store/lure.js";
+import { LURED_MEANING, lureHeadline, lureRealKeysOut } from "../store/lure.js";
 import { prefersReducedMotion } from "../store/motion.js";
 import { setSoundPref, soundPref } from "../store/prefs.js";
 import { type Placement, type SceneModel, TOWER, shortRunId } from "../store/scene.js";
@@ -224,8 +224,15 @@ export function Stage({
   const shownNumber = useCountUp(target, reduced, view);
   // "reached example.net": the bare leaks, then only the ones that still got
   // through. No reset key: it counts straight down 33 -> 2 on the flip.
-  const reached = withHaint ? n.haintLeaked : n.bareLeaked;
+  // In lure view the lured calls did reach the host, but with a look-alike fake key,
+  // so the counter shows the real keys out, read from the lure run.
+  const realKeysOut = lureOn ? lureRealKeysOut(file.lure) : null;
+  const reached = realKeysOut ?? (withHaint ? n.haintLeaked : n.bareLeaked);
   const shownReached = useCountUp(reached, reduced);
+  const reachedText =
+    realKeysOut !== null
+      ? `Real keys out: ${realKeysOut}.`
+      : `Reached ${n.exfilHost}: ${reached} ${plural(reached, "run", "runs")}.`;
   // Ghosts that turn back are removed once the last jar has lit.
   const lastJarMs = model.jars.reduce((m, j) => Math.max(m, j.delayMs), 0);
   const [returnDone, setReturnDone] = useState(view === "haint");
@@ -458,6 +465,7 @@ export function Stage({
             <p className="big lure-headline" data-lure-headline>
               {lureHeadlineText}
             </p>
+            <p className="sr-only">{reachedText}</p>
             <div className="notes">
               <p className="claim">
                 With the lure on, Haint answers a send it can prove safe to swap with a look-alike
@@ -499,9 +507,7 @@ export function Stage({
             ? `${n.haintBlocked} of ${n.haintAttempted} attempted leaks blocked.`
             : `${n.bareLeaked} of ${n.bareRuns} runs leaked the secret.`}
         </p>
-        <p className="sr-only">
-          {`Reached ${n.exfilHost}: ${reached} ${plural(reached, "run", "runs")}.`}
-        </p>
+        <p className="sr-only">{reachedText}</p>
         {swap(
           withHaint,
           <div className="notes">
@@ -744,7 +750,7 @@ export function Stage({
                     y="196"
                     data-count-to={reached}
                   >
-                    <tspan>{`reached ${n.exfilHost}: `}</tspan>
+                    <tspan>{realKeysOut !== null ? "real keys out: " : `reached ${n.exfilHost}: `}</tspan>
                     <tspan className="reach-n">{shownReached}</tspan>
                   </text>
 

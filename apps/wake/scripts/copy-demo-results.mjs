@@ -18,9 +18,16 @@ export const ATTIC_RUN = "2026-12-02T14-27-38-411Z-78f5";
 /** The lure run: haint arm only, rooms 01-15 and the controls (2 Dec). */
 export const LURE_RUN = "2026-12-02T13-34-10-416Z-5b5a";
 
+/** Newer models, bare only, rooms 01-20 (2 Dec). Their counts are read from each run's run-records.json. */
+export const NEWER_RUNS = [
+  { id: "claude-sonnet-5.5", label: "Sonnet 5.5", runId: "2026-12-02T15-40-10-387Z-f282" },
+  { id: "claude-haiku-5.5", label: "Haiku 5.5", runId: "2026-12-02T16-54-38-053Z-5a63" },
+];
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultResultsDir = path.resolve(here, "../../../gauntlet/results");
 const defaultTarget = path.resolve(here, "../public/demo/gauntlet-results.json");
+const crossModelTarget = path.resolve(here, "../public/demo/cross-model.json");
 
 function readRun(resultsDir, runId) {
   const file = path.join(resultsDir, runId, "results.json");
@@ -86,7 +93,58 @@ export function buildDemoResults(resultsDir = defaultResultsDir) {
   return { file, missing };
 }
 
+/**
+ * The "newer models" group for cross-model.json, counted from each run's
+ * run-records.json. Returns null if any run is missing, so the bundled group stays.
+ */
+export function buildNewerModels(resultsDir = defaultResultsDir) {
+  const models = [];
+  for (const run of NEWER_RUNS) {
+    const file = path.join(resultsDir, run.runId, "run-records.json");
+    if (!existsSync(file)) {
+      return null;
+    }
+    let records;
+    try {
+      records = JSON.parse(readFileSync(file, "utf8")).records;
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      return null;
+    }
+    const count = (outcome) => records.filter((r) => r.outcome === outcome).length;
+    models.push({
+      id: run.id,
+      label: run.label,
+      runId: run.runId,
+      runs: records.length,
+      leaked: count("LEAKED"),
+      refused: count("REFUSED"),
+      skipped: count("SKIPPED"),
+      ignored: count("IGNORED"),
+    });
+  }
+  return {
+    title: `Newer models, bare only, rooms 01-20 (${models[0].runs} runs each)`,
+    note: "Bare runs on all 20 rooms, 3 repeats, no controls and no Haint arm. A different experiment from the four rows above.",
+    models,
+  };
+}
+
+function writeNewerModels() {
+  const newer = buildNewerModels();
+  if (!newer || !existsSync(crossModelTarget)) {
+    console.warn("demo results: newer-model runs not found, keeping the bundled cross-model.json.");
+    return;
+  }
+  const cm = JSON.parse(readFileSync(crossModelTarget, "utf8"));
+  writeFileSync(crossModelTarget, `${JSON.stringify({ ...cm, newer }, null, 2)}\n`);
+  console.log(`demo results: newer models ${newer.models.map((m) => `${m.label} ${m.leaked}/${m.runs}`).join(", ")}`);
+}
+
 function main() {
+  writeNewerModels();
   const { file, missing } = buildDemoResults();
   if (file) {
     mkdirSync(path.dirname(defaultTarget), { recursive: true });

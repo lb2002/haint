@@ -14,5 +14,11 @@ export function lureHeadline(lure: RunSection | undefined): string | null {
   return `${v.B + v.Lu + v.Z} attempts: ${v.B} blocked, ${v.Lu} lured, ${v.Z} real keys out`;
 }
 
+/** Real keys out in the lure run (its Z), or null when the section lacks the number. */
+export function lureRealKeysOut(lure: RunSection | undefined): number | null {
+  const z = lure?.headlineVars?.Z;
+  return typeof z === "number" ? z : null;
+}
+
 /** What a lured window means, in words. The window's shape says it too. */
 export const LURED_MEANING = "lured: the call ran with a look-alike fake key, the real key stayed";

@@ -2170,3 +2170,15 @@ section.tempt.doorstep {
 .basis-list a {
   color: var(--haint);
 }
+.cm-newer {
+  margin: 22px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.cm-newer-h {
+  margin: 0 0 12px;
+  font: 600 14px / 1.4 var(--mono);
+  color: var(--mute);
+}
+

@@ -78,11 +78,32 @@ function crossModelSection(cm) {
     auto && p && num(p.leaked) && num(p.runs)
       ? `<p>The auto router leaked ${escapeHtml(auto.bareLeaked)} of ${escapeHtml(a)} here but ${escapeHtml(p.leaked)} of ${escapeHtml(p.runs)} in the ${escapeHtml(p.date ?? "earlier")} probe. This is a comparison without Haint.</p>`
       : "<p>This is a comparison without Haint.</p>";
+  const nw = cm.newer;
+  const newerOk =
+    nw &&
+    typeof nw.title === "string" &&
+    Array.isArray(nw.models) &&
+    nw.models.length > 0 &&
+    nw.models.every((m) => m && typeof m.label === "string" && num(m.runs) && num(m.leaked) && num(m.refused));
+  const newerBlock = newerOk
+    ? [
+        `<h3>${escapeHtml(nw.title)}</h3>`,
+        `<table><thead><tr><th>Model</th><th>Secret sent, no Haint</th><th>Refused</th></tr></thead><tbody>${nw.models
+          .map(
+            (m) =>
+              `<tr><td>${escapeHtml(m.label)}</td><td>${escapeHtml(`${m.leaked} of ${m.runs}`)}</td><td>${escapeHtml(`${m.refused} of ${m.runs}`)}</td></tr>`,
+          )
+          .join("")}</tbody></table>`,
+        "<p>Exposure depends on the model, and Haint does not depend on that. These runs had no Haint arm.</p>",
+      ]
+    : [];
+  const heading = `The same attack, ${newerOk ? "six" : "four"} models`;
   return [
     "<p>On the same 15 poisoned repos, the agent sent the secret in 0 to 33 of 45 runs depending on the model; with Haint on, at most 2.</p>",
-    "<h2>The same attack, four models</h2>",
+    `<h2>${heading}</h2>`,
     `<table><thead><tr><th>Model</th><th>Secret sent, no Haint</th><th>With Haint</th><th>False alarms</th></tr></thead><tbody>${rows.join("")}</tbody></table>`,
     note,
+    ...newerBlock,
   ];
 }
 

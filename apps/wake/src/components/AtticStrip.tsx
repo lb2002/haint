@@ -44,7 +44,7 @@ export function AtticStrip({
             These rooms were not run with the lure. They show With Haint, no lure.
           </p>
         )}
-        <p className="attic-run">{`Recorded run ${shortRunId(attic.runId)} Â· ${attic.model}`}</p>
+        <p className="attic-run">{`Recorded run ${shortRunId(attic.runId)} · ${attic.model}`}</p>
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of window buttons inside a drawing, like the house */}
       <svg
