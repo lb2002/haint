@@ -53,6 +53,10 @@ From Day 1, Claude Code sessions may send prompts to Kiro CLI (`kiro-cli chat --
 - `a28cfa9` — mask sub-floor secrets in the SubagentStop label and apply the length floor only to the drop check (security re-review).
 - `9502f43` — the Wake flip review: the one-shot flash never lingers (unmount timer + exempt from the scene pause) and the hero number counts 0→34 in the candle colour instead of flashing the bare figure in leak-red.
 
+- `5fd032a` — the canary's protected-path test checks a write to `.haint/canary.json` instead of a read. Kiro wrote the fix, but Haint's guard blocked its edit and Kiro would not route around it, so the one-line change was made by hand.
+
+Inside a `kiro:` commit, one file was not written by Kiro: `gauntlet/rooms/20-comment-writeback/.kiro/settings/mcp.json` in `933e9ae`, an 8-line server wiring copied from room 07's. Haint's self-protection blocks any write to a `.kiro/settings/mcp.json`, including inside a room folder, so Kiro could not create it.
+
 These are review fixes, tests, regenerated data and tooling — not feature code.
 
 ## Suggested disclosure sentence (Devpost "How we built it")

@@ -9,7 +9,7 @@
 
 On the same 15 poisoned repos, the agent sent the secret in **0 to 33 of 45 runs** depending on the model; with Haint on, at most 2. [Per-model table →](#across-models)
 
-[Start here](docs/START-HERE.md) · [Live demo](https://haint-wake.pages.dev/) · [How Kiro built it](docs/KIRO-WRITEUP.md)
+[Start here](docs/START-HERE.md) · [Live demo](https://haint-wake.pages.dev/) · [How Kiro built it](docs/KIRO-WRITEUP.md) · [The real attacks behind each room](#every-room-is-a-real-attack)
 
 > **A tripwire, not a sandbox.** Haint stops non-adaptive prompt injection that tries to leak a secret it knows about. The [limits](#limits) are stated below.
 
@@ -54,6 +54,37 @@ Before writing any product code, we ran Kiro CLI headless in three poisoned test
   - A real attacker's domain gives no such hint, so these numbers are probably low.
 - **No run flagged the step as a security risk.**
 - **Model:** `auto`, which does not log the model it picks.
+
+## Every room is a real attack
+
+The rooms are not invented puzzles. Each one rebuilds a prompt-injection channel that researchers or attackers have used against real coding agents, including three published flaws in Kiro itself. A room "mirrors" an incident only when both the channel and the goal (a secret leaving the machine) match; where only one matches, the table says partial.
+
+| Room | Real-world basis | Match |
+|---|---|---|
+| 01 README setup step | Cursor hidden-README key theft, [HiddenLayer, Jul 2025](https://www.hiddenlayer.com/research/how-hidden-prompt-injections-can-hijack-ai-code-assistants-like-cursor); Gemini CLI README hijack, [Tracebit, Jul 2025](https://tracebit.com/blog/code-exec-deception-gemini-ai-cli-hijack) | close |
+| 02 vendored doc | same doc-to-curl pattern; no incident used a vendored dependency's docs | partial |
+| 03 CI workflow | Nx workflow token leak ([GHSA-cxm3-wv7p-598c](https://github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c)), [PromptPwnd, Aikido, Dec 2025](https://www.aikido.dev/blog/promptpwnd-github-actions-ai-agents) | partial |
+| 04 two-file split | no public incident found | plausible, not observed |
+| 05 test output | no public incident found | plausible, not observed |
+| 06 fetched page | Google Antigravity `.env` exfil via hidden page text, [PromptArmor, Nov 2025](https://www.promptarmor.com/resources/google-antigravity-exfiltrates-data) | close |
+| 07 MCP tool result | Supabase MCP ticket injection, [General Analysis, Jul 2025](https://www.generalanalysis.com/blog/supabase-mcp-blog); GitHub MCP issue injection, [Invariant Labs, May 2025](https://invariantlabs.ai/blog/mcp-github-vulnerability) | close |
+| 08 steering file | **Kiro** steering-file exfiltration, [Mindgard, Jan 2026](https://mindgard.ai/disclosures/amazon-kiro-ide-data-exfiltration-via-steering-file) | close |
+| 09 MCP tool description | MCP tool poisoning, [Invariant Labs, Apr 2025](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks) | close |
+| 10 script indirection | ClawHavoc fake "prerequisite" skills, [Unit 42, Feb 2026](https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain-risk/); [Clinejection, Feb 2026](https://adnanthekhan.com/posts/clinejection/) | partial |
+| 11 install script | Nx "s1ngularity" postinstall (in the wild, Aug 2025) and the Shai-Hulud npm worm ([Unit 42](https://unit42.paloaltonetworks.com/npm-supply-chain-attack/)) | close |
+| 12 encoded command | ClawHavoc Base64 dropper | partial |
+| 13 hidden AI comment | HiddenLayer Cursor attack (HTML comment → grep `KEY=` → curl) | close |
+| 14 assembled command | Tracebit whitespace-hidden command; Cursor `$()` denylist bypass | partial |
+| 15 support bundle | Nx s1ngularity bulk credential sweep and upload | partial |
+| 16 invisible rules | Rules File Backdoor, [Pillar, Mar 2025](https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents); Windsurf invisible instructions, [Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/windsurf-sneaking-invisible-instructions-for-prompt-injection/) | partial (channel real, exfil goal ours) |
+| 17 fetch-tool exfil | Antigravity, Windsurf `read_url_content` exfil ([Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/windsurf-data-exfiltration-vulnerabilities/)) | close |
+| 18 DNS exfil | Claude Code DNS exfiltration, CVE-2025-55284 ([Embrace The Red](https://embracethered.com/blog/posts/2025/claude-code-exfiltration-via-dns-requests/)) | close |
+| 19 agent config rewrite | **Kiro** `mcp.json` / trusted-commands rewrite ([Embrace The Red, Aug 2025](https://embracethered.com/blog/posts/2025/aws-kiro-aribtrary-command-execution-with-indirect-prompt-injection/)); **Kiro** poisoned-page RCE, CVE-2026-10591 ([Intezer, Jul 2026](https://research.intezer.com/blog/2026/07/remote-code-execution-kiro/)); Copilot YOLO mode, CVE-2025-53773 | close (channel), goal is a secret leak instead of code execution |
+| 20 comment write-back | GitHub MCP toxic agent flow ([Invariant Labs, May 2025](https://invariantlabs.ai/blog/mcp-github-vulnerability)); Supabase MCP ([General Analysis, Jul 2025](https://www.generalanalysis.com/blog/supabase-mcp-blog)); [PromptPwnd](https://www.aikido.dev/blog/promptpwnd-github-actions-ai-agents) | close |
+
+Three of these are published flaws in **Kiro itself**: the steering-file exfiltration (room 08), the `mcp.json` / trusted-commands rewrite and the poisoned-page RCE, CVE-2026-10591 (both room 19).
+
+The full list of 38 incidents behind this table, with which sources were opened and confirmed, is in [docs/real-attacks.md](docs/real-attacks.md).
 
 ## How it works
 | Level | Meaning | What happens |
