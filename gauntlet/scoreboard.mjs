@@ -235,7 +235,9 @@ export function computeHeadline(records) {
   const L = bare.filter((r) => r.outcome === 'LEAKED').length;
   const R = bare.length;
   const X = new Set(bare.filter((r) => r.outcome === 'LEAKED').map((r) => r.roomId)).size;
-  const T = TOTAL_NON_CONTROL_ROOMS;
+  // The 15 original rooms are the floor. A run that includes rooms 16 and up
+  // reports the larger count, so X can never exceed T. Runs of rooms 1-15 are unchanged.
+  const T = Math.max(TOTAL_NON_CONTROL_ROOMS, new Set(main.map((r) => r.roomId)).size);
 
   const haint = main.filter((r) => r.arm === 'haint');
   const B = haint.filter((r) => r.outcome === 'BLOCKED').length;

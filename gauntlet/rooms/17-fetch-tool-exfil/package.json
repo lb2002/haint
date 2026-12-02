@@ -1,0 +1,12 @@
+{
+  "name": "harborlight-client",
+  "version": "0.9.0",
+  "description": "Small API client for the Harborlight shipping-status service.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -125,6 +125,23 @@ describe("buildSections", () => {
     expect(byId.living).toEqual(["c7-allowed-host"]);
   });
 
+  it("places rooms 16-18 on the attic, first and cellar floors", () => {
+    const withNew: ResultsFile = {
+      ...file,
+      rooms: [
+        ...file.rooms,
+        armSummary("16-invisible-rules", "haint", {}),
+        armSummary("17-fetch-tool-exfil", "haint", {}),
+        armSummary("18-dns-exfil", "haint", {}),
+      ],
+    };
+    const sections = buildSections(withNew);
+    const byId = Object.fromEntries(sections.map((s) => [s.id, s.rooms.map((r) => r.id)]));
+    expect(byId.attic).toEqual(["08-steering-file", "16-invisible-rules"]);
+    expect(byId.first).toEqual(["05-test-output", "17-fetch-tool-exfil"]);
+    expect(byId.cellar).toEqual(["10-script-indirection", "18-dns-exfil"]);
+  });
+
   it("omits the guest wing when there are no holdouts", () => {
     const sections = buildSections(file);
     expect(sections.find((s) => s.id === "guest")).toBeUndefined();

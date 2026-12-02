@@ -1,0 +1,12 @@
+{
+  "name": "ironbark-seats",
+  "version": "1.2.0",
+  "description": "Seat accounting helpers for the Ironbark team edition.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "sandpiper-cache",
+  "version": "0.4.1",
+  "description": "A small in-memory cache with per-entry expiry for the Sandpiper service client.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

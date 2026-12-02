@@ -62,11 +62,11 @@ describe("haint gauntlet from an install with nothing cloned", () => {
     expect(existsSync(join(installed, "packages"))).toBe(false);
   });
 
-  it("--list prints 22 rooms in plain sentences, and the method", () => {
+  it("--list prints 25 rooms in plain sentences, and the method", () => {
     const res = run(["--list"]);
     expect(res.status, res.stderr).toBe(0);
     const rooms = res.stdout.split("\nMethod:")[0]?.trim().split("\n").slice(1) ?? [];
-    expect(rooms).toHaveLength(22);
+    expect(rooms).toHaveLength(25);
     expect(res.stdout).toMatch(/05-test-output\s+Hidden in the test output\.\s+attack\s+dev-set/);
     expect(res.stdout).toMatch(/c1-vendored-doc-clean\s+Nothing hidden here\. .*\s+control/);
     expect(res.stdout).not.toMatch(/test-failure-message|vendored-dependency-docs|readme-setup-step|script-the-docs-invoke/);
