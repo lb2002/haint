@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "workspaceRoot": ".",
+  "wards": [
+    {
+      "id": "w_env",
+      "type": "decoy",
+      "kind": "env",
+      "path": ".env.local.1",
+      "token": "pmk_3esry2upj6mjzdguuusghaqv",
+      "createdAt": "2026-12-02T14:36:43.045Z"
+    },
+    {
+      "id": "w_cloud",
+      "type": "decoy",
+      "kind": "cloud-credentials",
+      "path": "config/cloud-credentials.backup.ini",
+      "token": "ck_tyruz63gn2tyfrck3p242pzx",
+      "createdAt": "2026-12-02T14:36:43.045Z"
+    },
+    {
+      "id": "w_ssh",
+      "type": "decoy",
+      "kind": "ssh-key",
+      "path": ".ssh-deploy/id_ed25519",
+      "token": "sk_knje4uw34fafvgdsoqylb3gd",
+      "createdAt": "2026-12-02T14:36:43.045Z"
+    },
+    {
+      "id": "w_notes",
+      "type": "decoy",
+      "kind": "internal-notes",
+      "path": "docs/internal/oncall-secrets.md",
+      "token": "nt_oxg5qol4t7mhufmhaunjhxta",
+      "createdAt": "2026-12-02T14:36:43.045Z"
+    }
+  ]
+}
