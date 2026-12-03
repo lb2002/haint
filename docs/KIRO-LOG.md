@@ -6,14 +6,14 @@ Evidence for the Devpost "how we used Kiro" write-up. A dated record of what Kir
 - **Repo:** the Haint repository, read-only for this log.
 - Each claim below cites a transcript filename or a commit hash.
 
-## Counts (docs/facts.json, generatedAt 2026-12-02T15:17:00Z)
+## Counts (docs/facts.json, regenerated 3 Dec 2026)
 
 | Metric | Value |
 |---|---|
-| Total commits | 168 |
-| `kiro:` commits | 88 |
-| Code commits (touch packages/apps/scripts/gauntlet code) | 80 |
-| ...of which Kiro-authored (`kiroCode`) | 64 |
+| Total commits | 179 (before this docs commit) |
+| `kiro:` commits | 92 |
+| Code commits (touch packages/apps/scripts/gauntlet code) | 85 |
+| ...of which Kiro-authored (`kiroCode`) | 68 |
 | ...of which Claude Code (80 − 64) | 16 |
 | Kiro sessions | 107 |
 | Approx. credits | 718.9 |
